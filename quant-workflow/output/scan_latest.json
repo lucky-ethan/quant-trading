@@ -1,0 +1,54 @@
+{
+  "market": {
+    "regime": "NEUTRAL",
+    "confidence": 0.4,
+    "adx": 24.95,
+    "pdi": 19.78,
+    "mdi": 36.28,
+    "hurst": 0.611,
+    "er": 0.124,
+    "vix": 21.67,
+    "close": 728.08,
+    "ma20": 734.08,
+    "ma50": 753.89,
+    "votes": {
+      "trend": 2,
+      "range": 1
+    },
+    "reason": "ADX=24.9，Hurst=0.61，ER=0.12 → 信号不明确，半仓观察",
+    "as_of": "2026-12-04 05:00:00+00:00",
+    "route": {
+      "primary": [
+        "watch"
+      ],
+      "secondary": [
+        "microstructure"
+      ],
+      "avoid": [
+        "leverage"
+      ],
+      "note": "中性：半仓观察，等确认"
+    },
+    "market": "US",
+    "benchmark": "SPY.US",
+    "vix_source": ".VIX.US"
+  },
+  "rows": [
+    {
+      "symbol": "NVDA.US",
+      "close": 138.81,
+      "chg_pct": -7.81,
+      "adx": 43.4,
+      "rsi14": 34.6,
+      "ma20": 156.86,
+      "ma50": 194.41,
+      "atr": 11.52,
+      "liquidity": "OK",
+      "pressure": "中性",
+      "strategy": "watch",
+      "action": "观察",
+      "grade": "C",
+      "reason": "市况中性，等确认"
+    }
+  ]
+}

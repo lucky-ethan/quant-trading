@@ -1,0 +1,11 @@
+# quant 运行时依赖
+# 只有这两个是必需的；其余全部使用 Python 标准库
+# 安装：pip install -r requirements.txt
+
+pandas>=1.5
+numpy>=1.23
+
+# --- 可选（未使用，但装了不冲突）---
+# requests>=2.28      # 若未来接入 HTTP 数据源
+# PyYAML>=6.0         # 若改用 YAML 配置
+# scipy>=1.10         # 若做更复杂的统计检验

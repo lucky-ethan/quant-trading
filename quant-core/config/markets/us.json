@@ -1,0 +1,21 @@
+{
+  "market": "US",
+  "name": "美股",
+  "currency": "USD",
+  "timezone": "America/New_York",
+  "session": {"open": "09:30", "close": "16:00", "pre": "04:00", "post": "20:00"},
+  "lot_size": 1,
+  "settlement": "T+1",
+  "allow_intraday": true,
+  "allow_short": true,
+  "price_limit": null,
+  "stamp_duty": {"buy": 0.0, "sell": 0.0},
+  "sec_fee": 0.0000278,
+  "commission_bp": 0.0,
+  "default_cost_bp": 5.0,
+  "benchmark": "SPY.US",
+  "vix_proxy": ".VIX.US",
+  "enabled_strategies": ["trend", "momentum", "grid", "confluence", "chan", "microstructure"],
+  "disabled_strategies": {},
+  "notes": "无涨跌停、T+0、做空容易；单笔成本按 5bp 计"
+}

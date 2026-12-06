@@ -1,0 +1,159 @@
+"""市场状态判定（Regime Detection）
+
+三指标：ADX（趋势强度）+ Hurst（长记忆）+ VIX（系统性风险）
+输出：TREND_UP / TREND_DOWN / RANGE / CRISIS / NEUTRAL
+
+用法：
+    python3 regime.py --symbol SPY.US
+    from regime import detect
+    r = detect(df, vix=19.8)
+"""
+
+from __future__ import annotations
+
+
+# --- 跨 skill 路径引导（勿删）---
+import sys as _sys
+from pathlib import Path as _Path
+_sys.path.insert(0, str(_Path(__file__).resolve().parent))
+import _bootstrap as _bs
+_bs.ensure_paths("signals", _Path(__file__).resolve().parent.parent)
+# --- end ---
+
+import argparse
+import json
+
+import pandas as pd
+
+import indicators as ind
+from data_adapter import completed_bars, get_provider
+
+
+def detect(df: pd.DataFrame, vix: float | None = None) -> dict:
+    """判定市场状态。
+
+    df : 日线 K 线（会内部丢弃未完成的最后一根）
+    vix: 当前 VIX；None 时跳过危机判定
+    """
+    df = completed_bars(df)
+    if len(df) < 60:
+        return {"regime": "UNKNOWN", "reason": "K线不足 60 根，无法判定"}
+
+    e = ind.enrich(df)
+    last = e.iloc[-1]
+    adx_v = float(last["adx"]) if pd.notna(last["adx"]) else float("nan")
+    pdi = float(last["pdi"]) if pd.notna(last["pdi"]) else float("nan")
+    mdi = float(last["mdi"]) if pd.notna(last["mdi"]) else float("nan")
+    h = ind.hurst(df["close"].tail(250))
+    er = float(last["er10"]) if pd.notna(last["er10"]) else float("nan")
+    ma20 = float(last["ma20"]) if pd.notna(last["ma20"]) else float("nan")
+    ma50 = float(last["ma50"]) if pd.notna(last["ma50"]) else float("nan")
+    close = float(last["close"])
+
+    votes = {"trend": 0, "range": 0}
+
+    # ADX
+    if adx_v >= 25:
+        votes["trend"] += 2
+    elif adx_v < 20:
+        votes["range"] += 2
+
+    # Hurst
+    if pd.notna(h):
+        if h >= 0.55:
+            votes["trend"] += 1
+        elif h <= 0.45:
+            votes["range"] += 1
+
+    # ER
+    if pd.notna(er):
+        if er >= 0.35:
+            votes["trend"] += 1
+        elif er < 0.2:
+            votes["range"] += 1
+
+    # 均线排列
+    if pd.notna(ma20) and pd.notna(ma50):
+        if close > ma20 > ma50:
+            votes["trend"] += 1
+        elif close < ma20 < ma50:
+            votes["trend"] += 1
+        else:
+            votes["range"] += 1
+
+    # 危机优先
+    if vix is not None and pd.notna(vix) and vix > 30:
+        regime = "CRISIS"
+        conf = min(0.95, 0.6 + (vix - 30) / 50)
+        reason = f"VIX={vix:.1f} > 30，系统性风险，停止做多"
+    elif votes["trend"] >= votes["range"] and votes["trend"] >= 3:
+        direction_up = (pd.notna(pdi) and pd.notna(mdi) and pdi > mdi) or (close > ma20 if pd.notna(ma20) else True)
+        regime = "TREND_UP" if direction_up else "TREND_DOWN"
+        conf = min(0.95, 0.45 + 0.1 * votes["trend"])
+        reason = (f"ADX={adx_v:.1f}，Hurst={h:.2f}，ER={er:.2f}，"
+                  f"+DI={pdi:.1f}/-DI={mdi:.1f} → 趋势{'向上' if direction_up else '向下'}")
+    elif votes["range"] >= 3:
+        regime = "RANGE"
+        conf = min(0.9, 0.45 + 0.1 * votes["range"])
+        reason = f"ADX={adx_v:.1f}<20，Hurst={h:.2f}，ER={er:.2f} → 震荡/均值回归"
+    else:
+        regime = "NEUTRAL"
+        conf = 0.4
+        reason = f"ADX={adx_v:.1f}，Hurst={h:.2f}，ER={er:.2f} → 信号不明确，半仓观察"
+
+    return {
+        "regime": regime,
+        "confidence": round(conf, 2),
+        "adx": round(adx_v, 2),
+        "pdi": round(pdi, 2),
+        "mdi": round(mdi, 2),
+        "hurst": round(h, 3) if pd.notna(h) else None,
+        "er": round(er, 3) if pd.notna(er) else None,
+        "vix": vix,
+        "close": round(close, 2),
+        "ma20": round(ma20, 2) if pd.notna(ma20) else None,
+        "ma50": round(ma50, 2) if pd.notna(ma50) else None,
+        "votes": votes,
+        "reason": reason,
+        "as_of": str(df.index[-1]),
+    }
+
+
+def route(regime: str) -> dict:
+    """市况 → 策略路由。"""
+    table = {
+        "TREND_UP":   {"primary": ["trend", "momentum"], "secondary": ["confluence"],
+                       "avoid": ["grid"], "note": "趋势向上：海龟/动量为主，回调找共振买点"},
+        "TREND_DOWN": {"primary": ["short", "cash"], "secondary": ["microstructure"],
+                       "avoid": ["grid", "dip_buy"], "note": "趋势向下：空仓或做空，禁止抄底"},
+        "RANGE":      {"primary": ["grid"], "secondary": ["chan"],
+                       "avoid": ["trend"], "note": "震荡：网格/布林带为主，禁用趋势突破"},
+        "CRISIS":     {"primary": ["cash"], "secondary": ["hedge"],
+                       "avoid": ["all_long"], "note": "危机：现金为王，停止一切多头"},
+        "NEUTRAL":    {"primary": ["watch"], "secondary": ["microstructure"],
+                       "avoid": ["leverage"], "note": "中性：半仓观察，等确认"},
+    }
+    return table.get(regime, table["NEUTRAL"])
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--symbol", default="SPY.US")
+    ap.add_argument("--vix", type=float, default=None, help="不传则自动取 .VIX.US")
+    args = ap.parse_args()
+
+    p = get_provider()
+    df = p.kline(args.symbol, "day", 300)
+    vix = args.vix
+    if vix is None:
+        try:
+            vix = p.quote([".VIX.US"])[0]["last"]
+        except Exception:
+            vix = None
+    r = detect(df, vix=vix)
+    r["route"] = route(r["regime"])
+    print(json.dumps(r, ensure_ascii=False, indent=2))
+
+
+if __name__ == "__main__":
+    main()

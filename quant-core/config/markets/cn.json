@@ -1,0 +1,30 @@
+{
+  "market": "CN",
+  "name": "A股",
+  "currency": "CNY",
+  "timezone": "Asia/Shanghai",
+  "session": {"open": "09:30", "close": "15:00", "noon_break": ["11:30", "13:00"]},
+  "lot_size": 100,
+  "settlement": "T+1",
+  "allow_intraday": false,
+  "allow_short": false,
+  "price_limit": {
+    "main": 0.10,
+    "star": 0.20,
+    "gem": 0.20,
+    "st": 0.05,
+    "bj": 0.30
+  },
+  "stamp_duty": {"buy": 0.0, "sell": 0.0005},
+  "transfer_fee": 0.00001,
+  "commission_bp": 2.5,
+  "default_cost_bp": 20.0,
+  "benchmark": "000300.SH",
+  "vix_proxy": null,
+  "enabled_strategies": ["trend", "momentum", "confluence", "chan"],
+  "disabled_strategies": {
+    "grid": "T+1 制度：当日买入不可卖出，日内网格无法执行；如需网格须改为隔日或以 T+0 ETF（如 511990）为标的",
+    "microstructure": "L2 逐笔与撤单数据不易获取，盘口降级为成交额/买卖压力代理"
+  },
+  "notes": "涨跌停必须排除买入（涨停买不到）；最小 100 股；卖出印花税 0.05%；不能做空"
+}

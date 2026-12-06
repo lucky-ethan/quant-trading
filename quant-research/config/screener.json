@@ -1,0 +1,21 @@
+{
+  "weights": {
+    "momentum": 0.4,
+    "industry": 0.25,
+    "low_vol": 0.2,
+    "liquidity": 0.1,
+    "valuation": 0.05
+  },
+  "momentum_days": 20,
+  "vol_days": 252,
+  "min_turnover_usd": 50000000,
+  "min_turnover_hkd": 100000000,
+  "min_turnover_cny": 200000000,
+  "min_price": {
+    "US": 5.0,
+    "HK": 1.0,
+    "CN": 3.0
+  },
+  "max_candidates": 40,
+  "max_score_to_scan": 12
+}

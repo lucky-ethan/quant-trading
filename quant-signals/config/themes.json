@@ -1,0 +1,57 @@
+{
+  "_说明": "主题分组。必须手工维护——Longbridge 没有主题/概念分类接口。",
+  "_重要": [
+    "这些分组是主观划分，无法回测（今天的分组是事后归因，用它回测昨天等于偷看答案）",
+    "只用于测量「当前主题热度与拥挤度」，不用于「预测下一个热点」",
+    "成分股可以重叠（一只股票可属于多个主题，现实就是如此）",
+    "维护建议：只跟踪你真正关注的 3-8 个主题，太多会失去焦点"
+  ],
+  "themes": {
+    "cybersecurity": {
+      "name": "网络安全 / 后量子加密",
+      "note": "零信任、端点安全、后量子加密迁移",
+      "symbols": [
+        "CRWD.US", "PANW.US", "FTNT.US", "ZS.US", "OKTA.US",
+        "NET.US", "S.US", "CYBR.US", "TENB.US", "QLYS.US"
+      ]
+    },
+    "quantum": {
+      "name": "量子计算",
+      "note": "量子硬件、量子软件、量子安全",
+      "symbols": [
+        "IONQ.US", "RGTI.US", "QBTS.US", "IBM.US", "HON.US"
+      ]
+    },
+    "ai_compute": {
+      "name": "AI 算力链",
+      "note": "GPU、代工、存储、设备",
+      "symbols": [
+        "NVDA.US", "AMD.US", "AVGO.US", "TSM.US", "MU.US",
+        "AMAT.US", "LRCX.US", "ASML.US", "MRVL.US"
+      ]
+    },
+    "semiconductor": {
+      "name": "半导体",
+      "note": "设计、制造、封测",
+      "symbols": [
+        "NVDA.US", "AMD.US", "INTC.US", "TSM.US", "ASX.US",
+        "MU.US", "AVGO.US", "QCOM.US", "TXN.US"
+      ]
+    },
+    "big_tech": {
+      "name": "科技巨头",
+      "note": "超大盘成长",
+      "symbols": [
+        "AAPL.US", "MSFT.US", "GOOGL.US", "AMZN.US",
+        "META.US", "NVDA.US", "TSLA.US"
+      ]
+    },
+    "rate_sensitive": {
+      "name": "利率敏感",
+      "note": "地产、公用事业、高股息",
+      "symbols": [
+        "O.US", "SPG.US", "AMT.US", "DUK.US", "SO.US", "NEE.US"
+      ]
+    }
+  }
+}

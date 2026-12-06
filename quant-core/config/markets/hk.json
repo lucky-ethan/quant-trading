@@ -1,0 +1,24 @@
+{
+  "market": "HK",
+  "name": "港股",
+  "currency": "HKD",
+  "timezone": "Asia/Hong_Kong",
+  "session": {"open": "09:30", "close": "16:00", "noon_break": ["12:00", "13:00"]},
+  "lot_size": null,
+  "lot_size_note": "每手股数因股票而异（腾讯 700 为 100 股、汇丰 5 为 400 股），需查表或按 holdings 配置",
+  "settlement": "T+2",
+  "allow_intraday": true,
+  "allow_short": true,
+  "price_limit": null,
+  "stamp_duty": {"buy": 0.001, "sell": 0.001},
+  "trading_fee": 0.0000565,
+  "commission_bp": 2.5,
+  "default_cost_bp": 25.0,
+  "benchmark": "HSI.HK",
+  "vix_proxy": "VHSI.HK",
+  "enabled_strategies": ["trend", "momentum", "grid", "confluence", "chan"],
+  "disabled_strategies": {
+    "microstructure": "小盘股流动性极差，L2 不可靠；仅对恒指成分股有效"
+  },
+  "notes": "T+0、无涨跌停，网格可用；印花税买卖双向各 0.1%（成本最高）；流动性分化极大，必须过滤日均成交额"
+}

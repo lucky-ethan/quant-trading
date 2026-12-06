@@ -1,0 +1,14 @@
+{
+  "_说明": "复制为 positions.json 后填写。含个人资产信息，不要提交到版本库。",
+  "cash": 10000.0,
+  "positions": [
+    {
+      "symbol": "AAPL.US",
+      "shares": 10,
+      "cost": 180.0,
+      "sector": "科技",
+      "opened": "2026-01-01"
+    }
+  ],
+  "updated": ""
+}

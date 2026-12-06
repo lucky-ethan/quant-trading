@@ -1,0 +1,361 @@
+"""一键日报：市况 → 路由 → 标的信号 → 板块动量 → 动作清单
+
+用法：
+    python3 run_daily.py                 # 核心池 + 行业动量
+    python3 run_daily.py --universe core --no-momentum
+    python3 run_daily.py --deep          # 附多周期共振（较慢）
+"""
+
+from __future__ import annotations
+
+
+# --- 跨 skill 路径引导（勿删）---
+import sys as _sys
+from pathlib import Path as _Path
+_sys.path.insert(0, str(_Path(__file__).resolve().parent))
+import _bootstrap as _bs
+_bs.ensure_paths("workflow", _Path(__file__).resolve().parent.parent)
+# --- end ---
+
+import argparse
+import json
+import os
+from datetime import datetime
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+import pandas as pd
+
+import scan
+import gates
+import events as ev_mod
+from data_adapter import get_provider
+
+BASE = Path(__file__).resolve().parent.parent
+OUT = BASE / "output"
+# 归档目录可用环境变量覆盖（如 QUANT_ARCHIVE_DIR=/path/to/reports）；
+# 不设置则只写本地 output/，不会往用户目录乱写文件
+_archive_env = os.environ.get("QUANT_ARCHIVE_DIR", "").strip()
+ARCHIVE = Path(_archive_env).expanduser() if _archive_env else None
+
+DISCLAIMER = (
+    "> 以上内容基于公开数据和量化分析，仅供参考，不构成投资建议。"
+    "市场有风险，投资需谨慎。任何投资决策应结合个人风险承受能力、资金状况和投资目标独立判断，"
+    "必要时咨询持牌专业机构。过往表现不预示未来收益。"
+)
+
+
+def _build_sections(rows: list[dict], mom: dict | None) -> dict:
+    """构建各段落文本，供模板与内置格式共用。"""
+    extra: dict = {}
+
+    # 数据可信度
+    try:
+        import verify
+        bad = []
+        for r in rows[:6]:
+            sym = r.get("symbol")
+            if not sym:
+                continue
+            a = verify.audit(sym, days=250)
+            if a.get("trust") in ("存疑", "不可信"):
+                cnt = a.get("issue_count", {})
+                bad.append(f"- **{sym}** {a['trust']}"
+                           f"（高危 {cnt.get('high',0)}/中危 {cnt.get('medium',0)}）：{a['advice']}")
+        extra["trust_issues"] = bad
+    except Exception as e:
+        extra["trust_issues"] = [f"（审计失败：{type(e).__name__}）"]
+
+    # 拥挤度
+    try:
+        import crowding
+        conc = []
+        for r in rows[:6]:
+            sym = r.get("symbol")
+            if not sym:
+                continue
+            c = crowding.assess(sym)
+            if c["crash_risk"] in ("高", "中"):
+                conc.append(f"- **{sym}** 风险 {c['crash_risk']}：{c['advice']}")
+        extra["crowding"] = conc
+    except Exception as e:
+        extra["crowding"] = [f"（计算失败：{type(e).__name__}）"]
+
+    # 事件
+    try:
+        flagged = [r for r in rows if r.get("event_reasons")]
+        ev = []
+        for r in flagged:
+            block = "🚫 **禁止开新仓**" if r.get("event_block_new") else "⚠️ 关注"
+            ev.append(f"- **{r['symbol']}** {block}")
+            for reason in r["event_reasons"]:
+                ev.append(f"  - {reason}")
+        extra["events"] = ev
+    except Exception:
+        extra["events"] = []
+
+    # 主题热度（与行业排名互补：行业粒度太细，主题捕捉共振）
+    try:
+        import theme as _theme
+        allt = _theme.all_themes(days=20)
+        lines_t = []
+        for t in allt.get("themes", [])[:5]:
+            corr = t["avg_corr"] if t["avg_corr"] is not None else "—"
+            lines_t.append(
+                f"| {t['name']} | {t['median_ret_20d']:+.2f}% | {t['breadth_pct']:.0f}% | "
+                f"{corr} | {t['state']} | {t['crowding']} |")
+        if lines_t:
+            extra["themes"] = (
+                "| 主题 | 20日中位 | 广度 | 相关性 | 状态 | 拥挤 |\n"
+                "|---|---|---|---|---|---|\n" + "\n".join(lines_t)
+                + "\n\n> 主题分组手工维护、无法回测；只测热度，不预测热点。")
+    except Exception as e:
+        import sys as _s
+        print(f"[theme] 计算失败: {type(e).__name__}: {e}", file=_s.stderr)
+
+    # 动作清单（按市况）
+    return extra
+
+
+def _actions_for(regime: str) -> list[str]:
+    if regime == "CRISIS":
+        return ["1. 不新开任何多头仓位。", "2. 已有持仓评估是否减半或买保护。",
+                "3. 等 VIX 回落至 25 下方再重新评估。"]
+    if regime == "TREND_DOWN":
+        return ["1. 不抄底、不网格、不加仓。", "2. 已有趋势多单按 ATR 止损执行。",
+                "3. 观察标的何时重新站上 MA20/MA50。"]
+    if regime == "RANGE":
+        return ["1. 只在布林带上下轨之间做网格，总仓位 ≤30%。",
+                "2. 跌破下轨且 ADX 上升 → 立即停网格。", "3. 不做突破追涨。"]
+    if regime == "TREND_UP":
+        return ["1. 海龟突破信号可执行，单笔风险 ≤1%。",
+                "2. 板块动量前 3 名可作为加仓方向。",
+                "3. 回调到 MA20 且 15m 出底分型可加。"]
+    return ["1. 半仓观察，不新开大仓。", "2. 等 ADX/VIX 给出明确方向。",
+            "3. 用盘口确认支撑是否有效。"]
+
+
+def build_report(mkt: dict, rows: list[dict], mom: dict | None,
+                 gate: dict | None = None) -> str:
+    """生成日报。若 templates/daily-report.md 存在则用模板渲染，否则用内置格式。"""
+    now = datetime.now(ZoneInfo("Asia/Shanghai"))
+
+    try:
+        import report as _rep
+        import template as _tpl
+        if _tpl.has_template("daily-report.md"):
+            extra = _build_sections(rows, mom)
+            extra["actions"] = _actions_for(mkt.get("regime", "NEUTRAL"))
+            return _rep.build_report(mkt, rows, mom, gate=gate, extra=extra)
+    except Exception as e:
+        import sys
+        print(f"⚠️ 模板渲染失败，回退内置格式：{type(e).__name__}: {e}", file=sys.stderr)
+
+    lines = [
+        f"# 美股量化日报 · {now:%Y-%m-%d}",
+        "",
+        f"> 生成时间：{now:%Y-%m-%d %H:%M}（北京时间）｜数据源：Longbridge｜"
+        f"数据截止：{mkt.get('as_of', '')[:10]}",
+        "",
+        "## 一、市场状态",
+        "",
+        f"**{mkt['regime']}**（置信度 {mkt['confidence']}）",
+        "",
+        f"- ADX={mkt['adx']}　+DI={mkt['pdi']}　-DI={mkt['mdi']}　Hurst={mkt['hurst']}　ER={mkt['er']}　VIX={mkt['vix']}",
+        f"- SPY 收盘 {mkt['close']}　MA20 {mkt['ma20']}　MA50 {mkt['ma50']}",
+        f"- 判定依据：{mkt['reason']}",
+        "",
+        f"**策略路由**：{mkt['route']['note']}",
+        f"- 主用：{', '.join(mkt['route']['primary'])}",
+        f"- 禁用：{', '.join(mkt['route']['avoid'])}",
+        "",
+    ]
+
+    if gate:
+        if gate.get("unknown"):
+            lines += [
+                "**宏观/情绪闸门**：⚠️ 未更新（按中性 1.0 处理）",
+                "",
+                "> 建议每周跑一次：先执行 `us-market-sentiment` 与 `macro-liquidity` 两个技能，"
+                "再用 `python3 scripts/gates.py --set-sentiment N --set-liquidity LEVEL` 写入。",
+                "",
+            ]
+        else:
+            lines += [
+                f"**宏观/情绪闸门**：情绪警告 {gate['sentiment_warnings']}/5（×{gate['sentiment_mult']}）"
+                f" × 流动性 {gate['liquidity_level']}（×{gate['liquidity_mult']}）"
+                f" = **×{gate['total_mult']}** → {gate['stance']}",
+                "",
+                f"- 情绪依据：{gate['notes']['sentiment'] or '—'}",
+                f"- 流动性依据：{gate['notes']['liquidity'] or '—'}",
+                f"- 更新于：{gate['updated'] or '—'}",
+                "",
+            ]
+
+    lines += [
+        "## 二、核心标的信号",
+        "",
+    ]
+
+    if rows:
+        cols = ["symbol", "close", "chg_pct", "adx", "rsi14", "grade", "action", "reason"]
+        cols = [c for c in cols if c in rows[0]]
+        header = "| " + " | ".join(cols) + " |"
+        sep = "|" + "|".join(["---"] * len(cols)) + "|"
+        lines += [header, sep]
+        for r in rows:
+            vals = []
+            for c in cols:
+                v = r.get(c, "")
+                vals.append("" if v is None else str(v))
+            lines.append("| " + " | ".join(vals) + " |")
+    else:
+        lines.append("（无数据）")
+
+    # 数据可信度（先跑，因为后面所有结论都依赖它）
+    try:
+        import verify
+        bad = []
+        for r in rows[:6]:
+            sym = r.get("symbol")
+            if not sym:
+                continue
+            a = verify.audit(sym, days=250)
+            if a.get("trust") in ("存疑", "不可信"):
+                bad.append((sym, a["trust"], a["advice"],
+                            a.get("issue_count", {})))
+        lines += ["", "## 三、数据可信度", ""]
+        if bad:
+            for sym, trust, adv, cnt in bad:
+                lines.append(f"- **{sym}** {trust}（高危 {cnt.get('high',0)}/中危 {cnt.get('medium',0)}）：{adv}")
+        else:
+            lines.append("✅ 核心标的数据体检通过")
+    except Exception as e:
+        lines += ["", "## 三、数据可信度", "", f"（审计失败：{type(e).__name__}）"]
+
+    # 拥挤度（只对持仓与核心标的）
+    try:
+        import crowding
+        conc = []
+        for r in rows[:6]:
+            sym = r.get("symbol")
+            if not sym:
+                continue
+            c = crowding.assess(sym)
+            if c["crash_risk"] in ("高", "中"):
+                conc.append((sym, c["crash_risk"], c["advice"]))
+        lines += ["", "## 四、拥挤度与动量崩溃风险", ""]
+        if conc:
+            for sym, risk, adv in conc:
+                lines.append(f"- **{sym}** 风险 {risk}：{adv}")
+        else:
+            lines.append("（无明显拥挤信号）")
+    except Exception as e:
+        lines += ["", "## 四、拥挤度与动量崩溃风险", "", f"（计算失败：{type(e).__name__}）"]
+
+    # 事件与消息面（只列有事件的标的）
+    flagged = [r for r in rows if r.get("event_reasons")]
+    lines += ["", "## 五、事件与消息面", ""]
+    if flagged:
+        for r in flagged:
+            block = "🚫 **禁止开新仓**" if r.get("event_block_new") else "⚠️ 关注"
+            lines.append(f"- **{r['symbol']}** {block}")
+            for reason in r["event_reasons"]:
+                lines.append(f"  - {reason}")
+    else:
+        lines.append("（无异常事件）")
+
+    lines += ["", "## 六、板块动量排名（20 日）", ""]
+    if mom and "ranking" in mom:
+        lines.append("| 排名 | 代码 | 20日涨幅% | 站上MA200 | 可入选 |")
+        lines.append("|---|---|---|---|---|")
+        for i, r in enumerate(mom["ranking"][:10], 1):
+            lines.append(f"| {i} | {r['symbol']} | {r['score']} | "
+                         f"{'✅' if r['above_ma'] else '❌'} | {'✅' if r['eligible'] else '—'} |")
+        lines += ["", f"**本期选择**：{', '.join(mom['picks']) if mom['picks'] else '无（全部不合格）'}"]
+        dm = mom.get("dual_momentum", {})
+        lines.append(f"**双动量开关**：{'持仓' if dm.get('hold') else '空仓'} —— {dm.get('reason', '')}")
+    else:
+        lines.append("（未启用）")
+
+    lines += [
+        "",
+        "## 七、今日动作清单",
+        "",
+    ]
+
+    regime = mkt["regime"]
+    if regime == "CRISIS":
+        actions = ["1. 不新开任何多头仓位。", "2. 已有持仓评估是否减半或买保护。", "3. 等 VIX 回落至 25 下方再重新评估。"]
+    elif regime == "TREND_DOWN":
+        actions = ["1. 不抄底、不网格、不加仓。", "2. 已有趋势多单按 ATR 止损执行。", "3. 观察标的何时重新站上 MA20/MA50。"]
+    elif regime == "RANGE":
+        actions = ["1. 只在布林带上下轨之间做网格，总仓位 ≤30%。", "2. 跌破下轨且 ADX 上升 → 立即停网格。", "3. 不做突破追涨。"]
+    elif regime == "TREND_UP":
+        actions = ["1. 海龟突破信号可执行，单笔风险 ≤1%。", "2. 板块动量前 3 名可作为加仓方向。", "3. 回调到 MA20 且 15m 出底分型可加。"]
+    else:
+        actions = ["1. 半仓观察，不新开大仓。", "2. 等 ADX/VIX 给出明确方向。", "3. 用盘口确认支撑是否有效。"]
+
+    lines += actions
+    lines += ["", DISCLAIMER, ""]
+    return "\n".join(lines)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--universe", default="core", choices=["core", "sector", "defensive"])
+    ap.add_argument("--no-momentum", action="store_true")
+    ap.add_argument("--deep", action="store_true")
+    ap.add_argument("--no-events", action="store_true", dest="no_events")
+    args = ap.parse_args()
+
+    p = get_provider()
+    mkt = scan.market_context(p)
+    print(f"[市况] {mkt['regime']} | {mkt['reason']}", flush=True)
+
+    rows = []
+    universe = scan.load_universe(args.universe)
+
+    # 事件闸门（批量）
+    evs = {}
+    if not args.no_events:
+        print("[事件] 检查财报日历与新闻红旗…", flush=True)
+        try:
+            evs = ev_mod.check(universe)
+        except Exception as e:
+            print(f"  ⚠️ 事件检查失败，跳过：{type(e).__name__}: {e}", flush=True)
+
+    for s in universe:
+        print(f"  · {s}", flush=True)
+        rows.append(scan.analyze_symbol(p, s, mkt, deep=args.deep, event=evs.get(s)))
+
+    mom = None
+    if not args.no_momentum:
+        print("[动量] 计算行业 ETF 排名…", flush=True)
+        mom = scan.run_momentum(p, scan.load_universe("sector"), 20, 3)
+
+    gate = gates.evaluate()
+    report = build_report(mkt, rows, mom, gate=gate)
+    OUT.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.now(ZoneInfo("Asia/Shanghai")).strftime("%Y-%m-%d")
+    local = OUT / f"daily_{stamp}.md"
+    local.write_text(report, encoding="utf-8")
+
+    if ARCHIVE:
+        ARCHIVE.mkdir(parents=True, exist_ok=True)
+        archived = ARCHIVE / f"{stamp}-美股量化日报.md"
+        archived.write_text(report, encoding="utf-8")
+
+    (OUT / "market_latest.json").write_text(
+        json.dumps({"market": mkt, "rows": rows, "momentum": mom, "gate": gate},
+                   ensure_ascii=False, indent=2, default=str), encoding="utf-8")
+
+    print("\n" + report)
+    msg = f"\n已保存：{local}"
+    if ARCHIVE:
+        msg += f"\n已归档：{ARCHIVE / f'{stamp}-美股量化日报.md'}"
+    print(msg)
+
+
+if __name__ == "__main__":
+    main()

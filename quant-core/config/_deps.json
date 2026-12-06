@@ -1,0 +1,11 @@
+{
+  "_comment": "quant skill 依赖表。新增 skill 只需改这一个文件，无需同步多份 _bootstrap.py",
+  "prefix": "quant-",
+  "depends": {
+    "core": [],
+    "signals": ["core"],
+    "portfolio": ["core"],
+    "research": ["core", "signals"],
+    "workflow": ["core", "signals", "portfolio", "research"]
+  }
+}
