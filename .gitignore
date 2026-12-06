@@ -1,0 +1,32 @@
+# ===== 个人数据（绝对不可提交）=====
+output/
+*/output/
+positions.json
+*/config/positions.json
+*.jsonl
+cron.log
+launchd.*
+
+# ===== Python =====
+__pycache__/
+*.py[cod]
+*$py.class
+.Python
+build/
+dist/
+*.egg-info/
+.venv/
+venv/
+env/
+
+# ===== 编辑器 / 系统 =====
+.DS_Store
+.idea/
+.vscode/
+*.swp
+*~
+
+# ===== 临时 =====
+*.tmp
+*.bak
+*.log
