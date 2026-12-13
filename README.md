@@ -1,4 +1,4 @@
-# quant
+<img src="docs/banner.svg" alt="quant" width="100%">
 
 > **一个诚实的量化研究框架：先判断市况，再决定仓位，并且告诉你策略什么时候会失效。**
 
@@ -19,6 +19,7 @@
 - [方法论：三层递进](#方法论三层递进)
 - [快速开始](#快速开始)
 - [怎么用：五个场景](#怎么用五个场景)
+- [接入你的 AI 工具](#接入你的-ai-工具)
 - [核心亮点](#核心亮点)
 - [诚实的地方](#诚实的地方)
 - [自定义](#自定义)
@@ -86,17 +87,28 @@ if pcr < 0.5:
 
 ### 五层结构
 
-```
-quant-workflow    编排：日报、扫描、个股诊断      依赖全部
-        ↑
-quant-research    研究：回测、选股、滚动验证      依赖 core + signals
-        ↑
-   ┌────┴─────┐
-signals       portfolio
-信号·闸门      凯利·组合
-   └────┬─────┘
-        ↑
-quant-core        数据·指标·市场规则·校验        零依赖
+```mermaid
+flowchart BT
+    C["<b>quant-core</b><br/>数据 · 指标 · 市场规则 · 校验<br/><i>零依赖</i>"]
+    S["<b>quant-signals</b><br/>市况 · 战法 · 闸门"]
+    P["<b>quant-portfolio</b><br/>凯利仓位 · 组合管理"]
+    R["<b>quant-research</b><br/>回测 · 选股 · 滚动验证"]
+    W["<b>quant-workflow</b><br/>日报 · 扫描 · 个股诊断"]
+
+    C --> S
+    C --> P
+    S --> R
+    P --> R
+    S -.-> W
+    P -.-> W
+    R --> W
+
+    classDef core fill:#1c3454,stroke:#4f9cf9,stroke-width:2px,color:#dbe9ff
+    classDef sig  fill:#17334a,stroke:#38d39f,stroke-width:1.5px,color:#c3ecdd
+    classDef wf   fill:#1b2b47,stroke:#8ef0c8,stroke-width:1.5px,color:#e8f8f2
+    class C core
+    class S,P sig
+    class R,W wf
 ```
 
 | Skill | 一句话 | 单独可用 |
@@ -112,28 +124,36 @@ quant-core        数据·指标·市场规则·校验        零依赖
 
 ### 数据流
 
-```
-                 ┌──────────────┐
-                 │  Longbridge  │  CLI（K线/报价/资金流/新闻/期权）
-                 └──────┬───────┘
-                        ↓
-              ┌─────────────────────┐
-              │   data_adapter.py   │  统一 provider 抽象
-              └─────────┬───────────┘
-                        ↓
-        ┌───────────────┼────────────────┐
-        ↓               ↓                ↓
-  indicators.py    regime.py       options.py / smart_money.py
-  技术指标          市况判定        期权 / 资金流（事实数据）
-        └───────────────┼────────────────┘
-                        ↓
-              ┌─────────────────────┐
-              │      scan.py        │  六维交叉 → 评级 A/B/C/D
-              └─────────┬───────────┘
-                        ↓
-              ┌─────────────────────┐
-              │   模型判断（LLM）    │  矛盾分析 + 信号解读 + 输出收敛
-              └─────────────────────┘
+```mermaid
+flowchart LR
+    LB[("Longbridge CLI<br/>K线 · 报价 · 资金流 · 新闻 · 期权")]
+    DA["data_adapter<br/>统一 provider · 降级"]
+    IND["indicators<br/>ADX / Hurst / ATR / 均线"]
+    REG["regime<br/>市况判定 + 交叉验证"]
+    OPT["options<br/>PCR · 行权价密度"]
+    SM["smart_money<br/>净流入 · 情绪温度"]
+    SCAN["scan.py<br/>六维交叉 → A/B/C/D"]
+    LLM{{"模型判断<br/>矛盾分析 · 信号解读 · 输出收敛"}}
+
+    LB --> DA
+    DA --> IND
+    DA --> REG
+    DA --> OPT
+    DA --> SM
+    IND --> SCAN
+    REG --> SCAN
+    SM --> SCAN
+    OPT -. 可选 .-> SCAN
+    SCAN --> LLM
+
+    classDef src fill:#152238,stroke:#5f7593,color:#c3d3e8
+    classDef calc fill:#17334a,stroke:#38d39f,color:#c3ecdd
+    classDef hub fill:#1c3454,stroke:#4f9cf9,stroke-width:2px,color:#dbe9ff
+    classDef brain fill:#2a1f4a,stroke:#a78bfa,stroke-width:2px,color:#e6dcff
+    class LB src
+    class IND,REG,OPT,SM calc
+    class DA,SCAN hub
+    class LLM brain
 ```
 
 ---
@@ -193,8 +213,22 @@ API 返回 200 但数据可能被截断。
 
 ## 方法论：三层递进
 
-```
-① 矛盾分析（定方向）→ ② 信号解读（验方向）→ ③ 工作流 SOP（定执行）
+```mermaid
+flowchart LR
+    A["<b>① 矛盾分析</b><br/>定方向"]
+    B["<b>② 信号解读</b><br/>验方向"]
+    C["<b>③ 工作流 SOP</b><br/>定执行"]
+
+    A --> B --> C
+
+    A -.- A1["主要矛盾<br/>主要方面<br/>转化信号"]
+    B -.- B1["背离<br/>极端值<br/>时效衰减"]
+    C -.- C1["组合层五段<br/>技术层六步"]
+
+    classDef step fill:#1c3454,stroke:#4f9cf9,stroke-width:2px,color:#dbe9ff
+    classDef note fill:#101b30,stroke:#2b3f60,color:#9db2cd
+    class A,B,C step
+    class A1,B1,C1 note
 ```
 
 完整内容见 `quant-workflow/references/analysis-framework.md` 与 `workflow-sop.md`。
@@ -495,6 +529,171 @@ AI 会：
 | 「我持仓集中度有问题吗」 | 跑 portfolio 体检，看权重与 beta |
 
 **AI 不会替你决定**——它给数据、给判断、给失效条件，最后一步是你按的。
+
+---
+
+## 接入你的 AI 工具
+
+装好之后，你不是在"用命令行"，而是在"跟一个懂量化的助手对话"。
+
+### 支持哪些工具
+
+| 工具 | 支持 | 读取路径 |
+|---|---|---|
+| **Claude Code** | ✅ | `~/.claude/skills/` |
+| **WorkBuddy** | ✅ | `~/.workbuddy/skills/` |
+| **Cursor** | ✅ | 项目 `.cursor/` 或全局 skills |
+| **Codex CLI** | ✅ | 遵循 Agent Skills 标准 |
+| ChatGPT / 网页版 | ❌ | 无法访问本地文件 |
+
+**原理**：本项目遵循 [Agent Skills 标准](https://docs.claude.com/en/docs/claude-code/skills)——每个 skill 是一个带 `SKILL.md` 的目录，AI 读到 `description` 就知道什么时候该调用它。
+
+### 安装
+
+**方式一：软链接（推荐）**
+
+改代码即时生效，不用重装：
+
+```bash
+git clone https://gitee.com/ZhiYaoXiGuanJiuHao/quant-trading.git ~/quant-trading
+cd ~/quant-trading
+
+# WorkBuddy
+for s in core signals portfolio research workflow; do
+  ln -sfn ~/quant-trading/quant-$s ~/.workbuddy/skills/quant-$s
+done
+
+# Claude Code
+for s in core signals portfolio research workflow; do
+  ln -sfn ~/quant-trading/quant-$s ~/.claude/skills/quant-$s
+done
+```
+
+**方式二：只装部分**
+
+只要仓位管理？只链接两个：
+
+```bash
+ln -sfn ~/quant-trading/quant-core      ~/.workbuddy/skills/quant-core
+ln -sfn ~/quant-trading/quant-portfolio ~/.workbuddy/skills/quant-portfolio
+```
+
+**方式三：直接放进项目**
+
+```bash
+cp -r quant-core quant-signals ~/your-project/.claude/skills/
+```
+
+### 验证是否生效
+
+重启 AI 工具，然后问一句：
+
+```
+你能看到 quant 相关的技能吗？
+```
+
+或者直接问业务问题：
+
+```
+看看 NVDA 现在什么状态
+```
+
+**如果回答里出现 `TREND_DOWN`、`ADX`、评级 `A/B/C/D` 这类词，说明 skill 已被加载并调用了。**
+
+没生效？检查三点：
+
+1. `~/.workbuddy/skills/quant-core/SKILL.md` 是否存在
+2. Python 依赖是否装了（`pip install -r quant-workflow/requirements.txt`）
+3. `longbridge auth login` 是否已登录
+
+### 交互示例
+
+#### 例 1：简单查询（AI 会调用 scan.py）
+
+```
+你：看看 NVDA 现在什么状态
+
+AI：（调用 scan.py）
+    市况 TREND_DOWN，置信度 0.98——SPY 与 QQQ 同向确认，不是结构性分化。
+    NVDA 评级 D：ADX 44.3 显示强下跌趋势，价格 127.53 远低于 MA20（145.56）
+    和 MA50（184.58）。
+    资金流当日净流出 7.12 亿，全天持续流出，无接盘迹象。
+
+    结论：趋势向下，禁止新开多单。这不是"NVDA 不好"，是市况不允许做多。
+```
+
+#### 例 2：需要判断（AI 会做矛盾分析）
+
+```
+你：NVDA 跌了这么多，能抄底吗
+
+AI：先说结论：不能。理由分三层。
+
+    ① 市况层面：TREND_DOWN 置信度 0.98，系统层面禁止做多。
+    ② 结构层面：价格在所有均线下方，ADX 44.3 说明下跌趋势强劲，
+       不是震荡中的回调。
+    ③ 资金层面：净流出 7.12 亿，开盘 30 分钟就流出 2.14 亿——
+       机构在开盘就砸，不是尾盘调仓。
+
+    "跌了很多"是估值判断，不是结构信号。这两件事经常被混淆。
+    反转需要看到：价格站上 MA20、资金流连续 3 日转正。
+```
+
+#### 例 3：给持仓（AI 会调用 portfolio.py）
+
+```
+你：我 NVDA 成本 156，现在要不要止损
+
+AI：（调用 portfolio.py）
+    你的处境：
+    - 浮亏 −18.25%（成本 156，现价 127.53）
+    - 仓位权重 100%（单票满仓）
+    - beta 2.8（大盘跌 1%，你跌 2.8%）
+    - 全部止损风险 15.79%（触发 2ATR 止损会亏掉总资金 15.79%）
+
+    问题不在"要不要止损"，在仓位结构本身已经错了：
+    单票 100% + beta 2.8，意味着你没有任何缓冲。
+
+    三个选择，按风险排序：
+    1. 立即减半 —— 把风险敞口从 15.79% 降到 7.9%
+    2. 按 2ATR 止损 107.39 挂条件单 —— 再跌 15.8% 就走
+    3. 继续持有并等反转信号 —— 需要接受再跌 15% 的可能
+
+    我的倾向是 1：不是判断 NVDA 会跌，是你的仓位让你没有犯错空间。
+```
+
+#### 例 4：验证想法（AI 会调用 backtest）
+
+```
+你：海龟策略在 QQQ 上靠不靠谱
+
+AI：（调用 backtest.py --symbol QQQ.US --years 5）
+    结论：不可靠，但不是因为亏钱。
+
+    - 5 年只有 1 笔交易，胜率 100% —— 这个数字没有任何统计意义
+    - 策略收益 14.09% vs 买入持有 137.36%，跑输 123 个百分点
+    - 回撤控制好（−3.67% vs −22.77%），但代价是错过了整轮牛市
+
+    海龟策略的问题不是"不赚钱"，是"在单边牛市里几乎不交易"。
+    它的适用场景是震荡转趋势的拐点，不是一路向上。
+
+    样本只有 1 笔，任何结论都不可靠。至少要 30 笔，或换更长周期/更多标的。
+```
+
+### 怎么问更好
+
+| ❌ 不好的问法 | ✅ 更好的问法 | 为什么 |
+|---|---|---|
+| 「分析一下 NVDA」 | 「NVDA 现在能不能买，为什么」 | 前者 AI 会给一大堆数据，后者逼它下判断 |
+| 「这个策略好不好」 | 「这个策略在什么市况下有效」 | 没有绝对好的策略，只有适配的策略 |
+| 「我该买多少」 | 「我 5000 本金，能承受 20% 回撤，该买多少」 | 仓位需要前提，AI 不会瞎猜 |
+| 「帮我看看持仓」 | 「我持仓集中度有问题吗」 | 具体问题才能得到具体答案 |
+
+**三条原则**：
+
+1. **给前提**——资金量、风险承受度、投资期限。没前提的仓位建议都是耍流氓
+2. **要结论**——要求"一句话结论 + 可证伪条件"，不接受"综合来看需要关注"
+3. **追问失效**——「什么情况下你这个判断会错」，这是检验 AI 是否真的想清楚的方法
 
 ---
 

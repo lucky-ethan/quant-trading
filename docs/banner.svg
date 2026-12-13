@@ -1,0 +1,99 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 300" width="1200" height="300">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0a1120"/>
+      <stop offset="50%" stop-color="#101b30"/>
+      <stop offset="100%" stop-color="#0d1729"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#4f9cf9"/>
+      <stop offset="100%" stop-color="#38d39f"/>
+    </linearGradient>
+    <linearGradient id="barGrad" x1="0" y1="1" x2="0" y2="0">
+      <stop offset="0%" stop-color="#4f9cf9" stop-opacity="0.04"/>
+      <stop offset="100%" stop-color="#4f9cf9" stop-opacity="0.5"/>
+    </linearGradient>
+    <linearGradient id="lineGrad" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#38d39f" stop-opacity="0.15"/>
+      <stop offset="60%" stop-color="#38d39f" stop-opacity="0.85"/>
+      <stop offset="100%" stop-color="#8ef0c8"/>
+    </linearGradient>
+    <filter id="blur18" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="22"/>
+    </filter>
+    <filter id="softGlow" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="4" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+
+  <rect width="1200" height="300" fill="url(#bg)"/>
+
+  <g stroke="#22324f" stroke-width="0.8" opacity="0.45">
+    <path d="M0 60 H1200 M0 120 H1200 M0 180 H1200 M0 240 H1200"/>
+    <path d="M100 0 V300 M200 0 V300 M300 0 V300 M400 0 V300 M500 0 V300 M600 0 V300 M700 0 V300 M800 0 V300 M900 0 V300 M1000 0 V300 M1100 0 V300"/>
+  </g>
+
+  <ellipse cx="180" cy="70" rx="230" ry="110" fill="#4f9cf9" opacity="0.10" filter="url(#blur18)"/>
+  <ellipse cx="980" cy="240" rx="260" ry="120" fill="#38d39f" opacity="0.06" filter="url(#blur18)"/>
+
+  <g transform="translate(650,6) scale(0.96)" opacity="0.95">
+    <g fill="url(#barGrad)">
+      <rect x="40"  y="196" width="26" height="54" rx="3"/>
+      <rect x="82"  y="172" width="26" height="78" rx="3"/>
+      <rect x="124" y="184" width="26" height="66" rx="3"/>
+      <rect x="166" y="148" width="26" height="102" rx="3"/>
+      <rect x="208" y="160" width="26" height="90" rx="3"/>
+      <rect x="250" y="124" width="26" height="126" rx="3"/>
+      <rect x="292" y="136" width="26" height="114" rx="3"/>
+      <rect x="334" y="98"  width="26" height="152" rx="3"/>
+      <rect x="376" y="112" width="26" height="138" rx="3"/>
+      <rect x="418" y="74"  width="26" height="176" rx="3"/>
+    </g>
+    <path d="M53 210 L95 186 L137 196 L179 160 L221 172 L263 136 L305 148 L347 110 L389 124 L431 86"
+          fill="none" stroke="url(#lineGrad)" stroke-width="2.6"
+          stroke-linecap="round" stroke-linejoin="round" filter="url(#softGlow)"/>
+    <circle cx="431" cy="86" r="5" fill="#8ef0c8" filter="url(#softGlow)"/>
+    <circle cx="431" cy="86" r="11" fill="none" stroke="#8ef0c8" stroke-width="1" opacity="0.45"/>
+    <path d="M40 250 H444" stroke="#2c4a6e" stroke-width="1" opacity="0.3"/>
+  </g>
+
+  <g transform="translate(76,58)">
+    <rect x="0" y="0" width="48" height="48" rx="13"
+          fill="#4f9cf9" fill-opacity="0.14" stroke="#4f9cf9" stroke-opacity="0.45" stroke-width="1.2"/>
+    <path d="M13 32 L21 19 L28 26 L36 13" fill="none" stroke="url(#accent)"
+          stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="36" cy="13" r="2.6" fill="#8ef0c8"/>
+  </g>
+
+  <text x="140" y="94" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif"
+        font-size="50" font-weight="700" fill="#f5f8fd" letter-spacing="-1">quant</text>
+
+  <text x="76" y="150" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif"
+        font-size="19.5" fill="#9db2cd">先判断市况，再决定仓位，并告诉你策略何时失效</text>
+
+  <rect x="76" y="176" width="96" height="3" rx="1.5" fill="url(#accent)"/>
+
+  <g font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif"
+     font-size="13" fill="#c3d3e8">
+    <g transform="translate(76,204)">
+      <rect width="104" height="32" rx="16" fill="#17243c" stroke="#2b3f60" stroke-width="1"/>
+      <text x="52" y="21" text-anchor="middle">市况优先</text>
+    </g>
+    <g transform="translate(192,204)">
+      <rect width="116" height="32" rx="16" fill="#17243c" stroke="#2b3f60" stroke-width="1"/>
+      <text x="58" y="21" text-anchor="middle">半凯利仓位</text>
+    </g>
+    <g transform="translate(320,204)">
+      <rect width="116" height="32" rx="16" fill="#17243c" stroke="#2b3f60" stroke-width="1"/>
+      <text x="58" y="21" text-anchor="middle">矛盾分析法</text>
+    </g>
+    <g transform="translate(448,204)">
+      <rect width="104" height="32" rx="16" fill="#17243c" stroke="#2b3f60" stroke-width="1"/>
+      <text x="52" y="21" text-anchor="middle">脚本不判断</text>
+    </g>
+  </g>
+
+  <text x="76" y="268" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif"
+        font-size="11.5" fill="#6d829e" letter-spacing="0.3">Python 3.10+  ·  pandas / numpy  ·  Longbridge CLI  ·  169 tests passed</text>
+</svg>
