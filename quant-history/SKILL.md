@@ -11,6 +11,8 @@
 | 沉淀一条规律 | `lesson.py add` |
 | 分析前先查已有经验 | `lesson.py search` |
 | 历史类似情况下概率是多少 | `analogy.py` |
+| 这份数据/信号有没有噪音 | `noise_check.py` |
+| 完整工作流怎么串 | `references/usage-guide.md` |
 
 ## 核心循环
 
@@ -22,7 +24,7 @@
 
 **没有这个循环，每次分析都是孤立的，不会积累。**
 
-## 四个脚本
+## 五个脚本
 
 ### 1. snapshot.py — 存档
 
@@ -150,6 +152,27 @@ python3 analogy.py --symbol MU.US --expr "r250 > 1.5 and r60 < -0.15"
 > ⚠️ **必读**：`references/analogy-method.md` 的五个陷阱（样本不足、重叠、
 > 幸存者偏差、过拟合、状态依赖）。这个工具最诚实的用法是**敢说「样本不够」**。
 
+### 5. noise_check.py — 噪音检测
+
+**回答「这份数据/这个信号值得信吗」。只检测与标注，不做判断。**
+
+```bash
+python3 noise_check.py --symbol NVDA.US
+python3 noise_check.py --group ai_semis
+```
+
+检测十项：
+
+| 层 | 检测项 |
+|---|---|
+| 数据层 | OHLC 逻辑错误、零成交量、异常跳空（>3 ATR）、插针（>5 ATR）、陈旧度、流动性不足 |
+| 信号层 | 单日异常波动（>5σ）、量价背离、指标临界值（ADX 25±2 / RSI 30·70±2）、放量异动（疑调仓） |
+
+输出三级：`干净` / `可用（有警告）` / `不可信`。
+
+> 三个层次的噪音（数据层/信号层/统计层）与完整清单见 `references/noise-detection.md`。
+> **统计层噪音最隐蔽**——多重比较：试 50 个信号，按 5% 显著性必有 2-3 个假"显著"。
+
 ## 与其他 skill 的关系
 
 | Skill | 关系 |
@@ -159,6 +182,15 @@ python3 analogy.py --symbol MU.US --expr "r250 > 1.5 and r60 < -0.15"
 | `quant-core` | 提供指标与数据 |
 
 **本 skill 不重复实现统计逻辑**，只做「存档 / 对比 / 沉淀」。
+
+## references
+
+| 文档 | 内容 |
+|---|---|
+| `usage-guide.md` | **使用手册**：四个场景 + 与主流程联动的时序 + FAQ |
+| `analogy-method.md` | 历史相似性：五个陷阱、均值vs中位、与投资建议的界限 |
+| `noise-detection.md` | 噪音识别：数据层/信号层/统计层的完整清单 |
+| `evolution-guide.md` | 自我进化：三个时机、提炼模板、经验升级路径 |
 
 ## 三条注意事项
 
