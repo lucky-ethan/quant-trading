@@ -1,22 +1,30 @@
-"""聪明钱（Smart Money）
+"""资金流与市场情绪数据（Smart Money Data）
 
-"聪明钱"不是一个指标，而是一组观察角度：大资金往哪走、情绪到哪了、
-盘口谁在挂单。本模块把它们收敛成一个 -1~+1 的信号分。
+**职责边界**：只做「取数 + 确定性聚合」，**不做判断**。
 
-三个维度
+把「净流入 -7 亿」直接翻译成「看空」是危险的——同样的数字在
+下跌初期是恐慌出逃，在下跌末期可能是主力最后洗盘。判断需要结合
+趋势阶段、价格位置、消息面，这些是模型该干的活。
+
+本模块只提供：
+    - 当日主力净流入（绝对值）
+    - 分时段拆分（开盘/午盘/尾盘）——这是机构行为的时间特征
+    - 日内趋势（前半段 vs 后半段）
+    - 市场情绪温度及其历史（0-100，含估值分与情绪分）
+
+解读框架见 references/signal-interpretation.md。
+
+数据口径
 --------
-1. 资金流（capital）   ：当日净流入、开盘/尾盘异动、日内趋势
-2. 情绪温度（market-temp）：市场整体温度、估值分、情绪分及其变化
-3. 盘口（depth，可选）  ：买卖档挂单失衡
-
-核心判断：**背离才是信息，同向只是确认。**
-  - 价跌 + 资金流入  = 有人接货（看多）
-  - 价涨 + 资金流出  = 有人派发（看空）
-  - 同向            = 趋势确认，不提供额外 alpha
+capital --flow 返回**分钟级累计净流入**，因此：
+    - 末值       = 当日净流入
+    - 首尾差     = 全天累计
+    - 区间差值   = 该时段内的净流入
 
 用法：
-    from smart_money import analyze
-    r = analyze("NVDA.US", price_change_1d=-0.5, price_change_5d=-8.1)
+    from smart_money import fetch
+    d = fetch("NVDA.US")
+    print(d["flow"]["net_yi"], d["temperature"]["temperature"])
 """
 
 from __future__ import annotations
@@ -24,6 +32,16 @@ from __future__ import annotations
 import json
 import subprocess
 from datetime import datetime, timezone
+
+# 参照系（锚点，不含结论）
+REFERENCE = {
+    "net_yi": "当日主力净流入，单位亿元。绝对值需结合个股流通市值判断",
+    "open_30m": "开盘 30 分钟净流入。机构建仓/出逃常集中在此",
+    "close_30m": "尾盘 30 分钟净流入。护盘或调仓的信号",
+    "temperature": "市场情绪温度 0-100。>80 过热，<20 过冷；变化方向比绝对值重要",
+    "valuation": "估值分 0-100。越高越贵（该指标为市场整体，非个股）",
+    "sentiment": "情绪分 0-100。越高越亢奋",
+}
 
 
 class FlowDataError(RuntimeError):
@@ -50,13 +68,7 @@ def _run(args: list[str], cli: str = "longbridge", timeout: int = 30):
 
 
 def capital_flow(symbol: str, cli: str = "longbridge") -> dict:
-    """当日资金流：净额、分时段、日内趋势
-
-    capital --flow 返回分钟级**累计**净流入，因此：
-      - 最后一个点 = 当日净流入
-      - 首尾差 = 全天累计
-      - 分段差 = 某时段内的净流入
-    """
+    """当日资金流：净额、分时段、日内趋势（纯聚合，不含判断）"""
     raw = _run(["capital", symbol, "--flow"], cli=cli)
     if not isinstance(raw, list) or not raw:
         raise FlowDataError(f"资金流数据为空: {symbol}")
@@ -81,52 +93,52 @@ def capital_flow(symbol: str, cli: str = "longbridge") -> dict:
     first = pts[0][1]
     n = len(pts)
 
-    def seg(a: float, b: float) -> float:
-        """取 [a,b) 比例区间内的净流入（相对全天）"""
+    def seg(a: float, b: float) -> float | None:
+        """取 [a,b) 比例区间的净流入"""
+        if n < 20:
+            return None
         i, j = int(n * a), max(int(n * b), int(n * a) + 1)
         if j >= n:
             return pts[-1][1] - pts[i][1]
         return pts[j][1] - pts[i][1]
 
-    open_30m = seg(0.0, 0.08) if n >= 20 else None      # 开盘约 30 分钟
-    close_30m = seg(0.92, 1.0) if n >= 20 else None     # 尾盘约 30 分钟
-    midday = seg(0.3, 0.7) if n >= 20 else None
+    open_30m = seg(0.0, 0.08)
+    close_30m = seg(0.92, 1.0)
+    midday = seg(0.3, 0.7)
 
-    # 日内趋势：后半段净流入 vs 前半段
+    # 日内趋势描述（事实陈述，非判断）
     half = n // 2
     first_half = pts[half][1] - first
     second_half = net - pts[half][1]
     if first_half < 0 and second_half > 0:
-        trend = "流出收敛（后半段转流入）"
+        trend = "前半段流出，后半段回流"
     elif first_half > 0 and second_half < 0:
-        trend = "流入衰减（后半段转流出）"
+        trend = "前半段流入，后半段转出"
     elif first_half < 0 and second_half < 0:
-        trend = "持续流出"
+        trend = "全天持续流出"
     elif first_half > 0 and second_half > 0:
-        trend = "持续流入"
+        trend = "全天持续流入"
     else:
-        trend = "均衡"
+        trend = "进出均衡"
 
     return {
         "available": True,
         "net": net,
-        "net_yi": round(net / 1e8, 2),          # 亿元
+        "net_yi": round(net / 1e8, 2),
         "open_30m_yi": round(open_30m / 1e8, 2) if open_30m is not None else None,
         "close_30m_yi": round(close_30m / 1e8, 2) if close_30m is not None else None,
         "midday_yi": round(midday / 1e8, 2) if midday is not None else None,
-        "trend": trend,
+        "intraday_pattern": trend,
         "points": n,
     }
 
 
 def market_temperature(market: str = "US", history_days: int = 10,
                        cli: str = "longbridge") -> dict:
-    """市场情绪温度（0-100，越高越乐观）+ 近期变化
+    """市场情绪温度（0-100）+ 近 N 日序列
 
-    历史接口返回 temperature / valuation / sentiment 三项，
-    取 temperature 看整体，valuation 看估值贵贱，sentiment 看情绪冷热。
+    历史接口给 temperature / valuation / sentiment 三项。
     """
-    # 当前快照
     cur = _run(["market-temp", market], cli=cli)
     temp = None
     desc = ""
@@ -143,7 +155,6 @@ def market_temperature(market: str = "US", history_days: int = 10,
             elif f == "description":
                 desc = it.get("value") or ""
 
-    # 近 N 日趋势
     change = None
     series = []
     try:
@@ -182,180 +193,59 @@ def market_temperature(market: str = "US", history_days: int = 10,
     }
 
 
-def score_flow(net_yi: float | None, price_change_1d: float | None = None,
-               price_change_5d: float | None = None,
-               close_30m_yi: float | None = None) -> dict:
-    """资金流打分（-1~+1，正值看多）"""
-    if net_yi is None:
-        return {"score": 0.0, "signal": "资金流不可用"}
+def fetch(symbol: str, market: str | None = None,
+          cli: str = "longbridge") -> dict:
+    """取齐资金流与情绪事实数据。
 
-    # 基础：净流入绝对值（以亿元为单位，按个股体量粗调）
-    if net_yi >= 10:
-        base = 0.6
-    elif net_yi >= 3:
-        base = 0.3
-    elif net_yi > -3:
-        base = 0.0
-    elif net_yi > -10:
-        base = -0.3
-    else:
-        base = -0.6
-
-    signal = f"净流入 {net_yi:+.2f} 亿"
-    note = ""
-
-    # 背离判断（核心）
-    if price_change_5d is not None:
-        if price_change_5d <= -3 and net_yi > 0:
-            base = max(base + 0.3, 0.4)
-            note = "价跌钱进 → 资金吸筹（底部特征）"
-        elif price_change_5d >= 3 and net_yi < 0:
-            base = min(base - 0.3, -0.4)
-            note = "价涨钱出 → 资金派发（顶部特征）"
-        elif price_change_5d <= -3 and net_yi < -10:
-            note = "价跌钱出 → 趋势确认，暂无明显支撑"
-        elif price_change_5d >= 3 and net_yi > 10:
-            note = "价涨钱进 → 趋势确认，动能延续"
-
-    # 尾盘异动
-    if close_30m_yi is not None and abs(close_30m_yi) >= 2:
-        if close_30m_yi > 0:
-            base += 0.1
-            note = (note + "｜" if note else "") + f"尾盘净流入 {close_30m_yi:+.1f} 亿（机构建仓/护盘）"
-        else:
-            base -= 0.1
-            note = (note + "｜" if note else "") + f"尾盘净流出 {close_30m_yi:+.1f} 亿（尾盘走弱）"
-
-    base = max(-1.0, min(1.0, base))
-    if note:
-        signal += "｜" + note
-
-    return {"score": round(base, 3), "signal": signal, "note": note}
-
-
-def score_temperature(temp_info: dict) -> dict:
-    """情绪温度打分（-1~+1，正值看多）"""
-    t = temp_info.get("temperature")
-    if t is None:
-        return {"score": 0.0, "signal": "情绪温度不可用"}
-
-    # 温度本身：极冷（<20）是反向看多机会，极热（>80）要警惕
-    if t <= 20:
-        base, desc = 0.5, "极冷（反向看多）"
-    elif t <= 35:
-        base, desc = 0.2, "偏冷"
-    elif t <= 65:
-        base, desc = 0.0, "中性"
-    elif t <= 80:
-        base, desc = -0.2, "偏热"
-    else:
-        base, desc = -0.5, "过热（警惕）"
-
-    # 趋势修正
-    chg = temp_info.get("change")
-    trend_note = ""
-    if chg is not None:
-        if chg <= -10:
-            trend_note = f"且 10 日内降温 {chg}点（加速转冷）"
-            if base > 0:
-                base += 0.1  # 更冷 → 反向机会更大
-        elif chg >= 10:
-            trend_note = f"且 10 日内升温 +{chg}点（加速转热）"
-            if base <= 0:
-                base -= 0.1
-
-    base = max(-1.0, min(1.0, base))
-    signal = f"温度 {t:.0f}｜{desc}{trend_note}"
-    return {"score": round(base, 3), "signal": signal}
-
-
-def analyze(symbol: str, price_change_1d: float | None = None,
-            price_change_5d: float | None = None,
-            market: str | None = None,
-            cli: str = "longbridge") -> dict:
-    """聪明钱综合判定
-
-    返回
-    ----
-    {
-      "symbol": ...,
-      "flow": {...}, "temperature": {...},
-      "flow_score": ..., "temp_score": ...,
-      "score": 综合分 -1~1,
-      "signal": 一句话结论,
-      "available": bool
-    }
+    不返回「看多/看空」结论。
     """
     out = {
         "symbol": symbol,
         "available": False,
         "flow": {},
         "temperature": {},
-        "flow_score": 0.0,
-        "temp_score": 0.0,
-        "score": 0.0,
-        "signal": "数据不可用",
+        "reference": REFERENCE,
     }
 
-    # 资金流
     try:
-        flow = capital_flow(symbol, cli=cli)
-        out["flow"] = flow
-        fs = score_flow(flow.get("net_yi"), price_change_1d, price_change_5d,
-                        flow.get("close_30m_yi"))
-        out["flow_score"] = fs["score"]
-        out["flow_signal"] = fs["signal"]
+        out["flow"] = capital_flow(symbol, cli=cli)
     except FlowDataError as e:
         out["flow_error"] = str(e)[:120]
-        fs = {"score": 0.0, "signal": "资金流不可用"}
 
-    # 情绪温度（按标的推断市场）
     if market is None:
-        market = "US" if symbol.upper().endswith(".US") else (
-            "HK" if symbol.upper().endswith(".HK") else "CN")
+        u = symbol.upper()
+        market = "US" if u.endswith(".US") else ("HK" if u.endswith(".HK") else "CN")
     try:
-        temp = market_temperature(market, cli=cli)
-        out["temperature"] = temp
-        ts = score_temperature(temp)
-        out["temp_score"] = ts["score"]
-        out["temp_signal"] = ts["signal"]
+        out["temperature"] = market_temperature(market, cli=cli)
     except FlowDataError as e:
         out["temp_error"] = str(e)[:120]
-        ts = {"score": 0.0, "signal": "情绪温度不可用"}
 
-    # 综合：资金流权重 0.7，情绪 0.3
-    total = fs["score"] * 0.7 + ts["score"] * 0.3
-    out["score"] = round(max(-1.0, min(1.0, total)), 3)
-    out["available"] = bool(out["flow"]) or bool(out["temperature"])
-    out["signal"] = f"{fs['signal']}｜{ts['signal']}" if out["available"] else "数据不可用"
+    out["available"] = bool(out["flow"]) or bool(out["temperature"].get("available"))
     return out
 
 
-def format_line(r: dict) -> str:
-    """一行摘要，便于表格"""
-    if not r.get("available"):
-        return "聪明钱不可用"
-    f = r.get("flow", {})
-    t = r.get("temperature", {})
+def brief(d: dict) -> str:
+    """一行事实摘要（不含判断）"""
+    if not d.get("available"):
+        return "资金流数据不可用"
+    f = d.get("flow", {})
+    t = d.get("temperature", {})
     parts = []
     if f.get("net_yi") is not None:
-        parts.append(f"资金 {f['net_yi']:+.2f}亿")
-    if f.get("trend"):
-        parts.append(f["trend"])
+        parts.append(f"净流入 {f['net_yi']:+.2f}亿")
+    if f.get("intraday_pattern"):
+        parts.append(f["intraday_pattern"])
     if t.get("temperature") is not None:
         parts.append(f"情绪 {t['temperature']:.0f}")
-    return " · ".join(parts) + f"｜{r.get('score', 0):+.2f}"
+    return " · ".join(parts)
 
 
 # ---------------------------------------------------------------- CLI
 if __name__ == "__main__":
     import argparse
 
-    ap = argparse.ArgumentParser(description="聪明钱分析")
+    ap = argparse.ArgumentParser(description="资金流与情绪事实数据（仅供模型解读）")
     ap.add_argument("symbol", nargs="?", default="NVDA.US")
-    ap.add_argument("--chg1d", type=float, default=None)
-    ap.add_argument("--chg5d", type=float, default=None)
     a = ap.parse_args()
 
-    res = analyze(a.symbol, price_change_1d=a.chg1d, price_change_5d=a.chg5d)
-    print(json.dumps(res, ensure_ascii=False, indent=2))
+    print(json.dumps(fetch(a.symbol), ensure_ascii=False, indent=2))

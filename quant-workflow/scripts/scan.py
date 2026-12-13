@@ -219,54 +219,35 @@ def analyze_symbol(provider, symbol: str, mkt: dict, deep: bool = False,
             out["action"] = "⚑事件降级：" + (note[:70] if note else "见事件清单")
             out["reason"] = (out.get("reason", "") + "｜事件：" + note)[:160]
 
-    # 期权情绪（PCR + 行权价分布）：只做交叉验证，不单独改评级
+    # 期权与资金流：只取事实数据，判断交给模型（见 references/signal-interpretation.md）
     if opt:
         try:
             import options as opt_mod
-            chg5d = ((close / float(e["close"].iloc[-6]) - 1) * 100
-                     if len(e) > 5 else None)
-            o = opt_mod.analyze(symbol, spot=close, price_change_5d=chg5d)
+            o = opt_mod.fetch(symbol, spot=close)
             if o.get("available"):
                 out["opt_pcr"] = o.get("pcr")
-                out["opt_signal"] = o.get("signal", "")[:28]
-                out["opt_score"] = o.get("score", 0)
+                out["opt_put_share"] = o.get("put_share")
+                out["opt_call_vol"] = o.get("call_volume")
+                out["opt_put_vol"] = o.get("put_volume")
                 out["opt_front_expiry"] = o.get("front_expiry")
+                sp = o.get("strike_profile") or {}
+                if sp.get("near_spot_count") is not None:
+                    out["opt_strike_density"] = sp["near_spot_count"]
         except Exception as ex:      # 期权层失败不阻断主链
-            out["opt_signal"] = f"不可用:{type(ex).__name__}"
+            out["opt_note"] = f"不可用:{type(ex).__name__}"
 
-    # 聪明钱（资金流 + 情绪温度）
     if flow:
         try:
             import smart_money as sm_mod
-            chg1d = chg
-            chg5d = ((close / float(e["close"].iloc[-6]) - 1) * 100
-                     if len(e) > 5 else None)
-            r = sm_mod.analyze(symbol, price_change_1d=chg1d,
-                               price_change_5d=chg5d)
-            if r.get("available"):
-                f = r.get("flow", {})
-                out["flow_net_yi"] = f.get("net_yi")
-                out["flow_trend"] = f.get("trend", "")
-                out["sm_score"] = r.get("score", 0)
-                out["sm_signal"] = r.get("signal", "")[:30]
+            r = sm_mod.fetch(symbol)
+            f = r.get("flow", {})
+            if f.get("net_yi") is not None:
+                out["flow_net_yi"] = f["net_yi"]
+                out["flow_open30"] = f.get("open_30m_yi")
+                out["flow_close30"] = f.get("close_30m_yi")
+                out["flow_pattern"] = f.get("intraday_pattern", "")
         except Exception as ex:
-            out["sm_signal"] = f"不可用:{type(ex).__name__}"
-
-    # 多信号共振：大盘方向 + 期权 + 聪明钱 三方一致时提高置信度
-    try:
-        votes = []
-        if isinstance(out.get("sm_score"), (int, float)):
-            votes.append(1 if out["sm_score"] > 0.25 else
-                         -1 if out["sm_score"] < -0.25 else 0)
-        if isinstance(out.get("opt_score"), (int, float)):
-            votes.append(1 if out["opt_score"] > 0.25 else
-                         -1 if out["opt_score"] < -0.25 else 0)
-        net = sum(votes)
-        if len(votes) >= 2 and abs(net) == len(votes):
-            direction = "偏多" if net > 0 else "偏空"
-            out["confluence_note"] = f"期权与资金流一致{direction}（{len(votes)}/2）"
-    except Exception:
-        pass
+            out["flow_note"] = f"不可用:{type(ex).__name__}"
 
     # 同业估值分位（只做展示，不直接改评级——估值低不等于会涨）
     if valuation:
@@ -464,46 +445,49 @@ def main():
         df["reason"] = df["reason"].astype(str).str.slice(0, 40)
     if "action" in df.columns:
         df["action"] = df["action"].astype(str).str.slice(0, 22)
-    # 期权/聪明钱明细从宽表里摘出，改到表后展示（避免终端换行）
-    _opt_rows = [(r["symbol"], r.get("opt_pcr"), r.get("opt_score"),
-                  r.get("opt_signal", ""), r.get("opt_front_expiry"))
+    # 期权/资金流明细从宽表摘出，表后以「事实」形式呈现（不给结论）
+    _opt_rows = [(r["symbol"], r.get("opt_pcr"), r.get("opt_call_vol"),
+                  r.get("opt_put_vol"), r.get("opt_strike_density"),
+                  r.get("opt_front_expiry"))
                  for _, r in df.iterrows() if r.get("opt_pcr") is not None] \
         if "opt_pcr" in df.columns else []
-    _sm_rows = [(r["symbol"], r.get("flow_net_yi"), r.get("flow_trend", ""),
-                 r.get("sm_score"), r.get("sm_signal", ""))
-                for _, r in df.iterrows() if r.get("flow_net_yi") is not None] \
+    _flow_rows = [(r["symbol"], r.get("flow_net_yi"), r.get("flow_open30"),
+                   r.get("flow_close30"), r.get("flow_pattern", ""))
+                  for _, r in df.iterrows() if r.get("flow_net_yi") is not None] \
         if "flow_net_yi" in df.columns else []
-    _conf_rows = [(r["symbol"], r.get("confluence_note", ""))
-                  for _, r in df.iterrows() if r.get("confluence_note")] \
-        if "confluence_note" in df.columns else []
 
-    _drop = [c for c in ("opt_signal", "opt_front_expiry", "flow_trend",
-                         "sm_signal", "confluence_note") if c in df.columns]
+    _drop = [c for c in ("opt_call_vol", "opt_put_vol", "opt_strike_density",
+                         "opt_front_expiry", "opt_put_share", "opt_note",
+                         "flow_open30", "flow_close30", "flow_pattern",
+                         "flow_note") if c in df.columns]
     if _drop:
         df = df.drop(columns=_drop)
 
     print("\n" + df.to_string(index=False))
 
     if _opt_rows:
-        print("\n[期权情绪]  PCR = Put/Call 成交量比，极端值作反向指标")
-        for sym, pcr, sc, sig, exp in _opt_rows:
-            exp_s = f" 近月{exp}" if exp else ""
-            print(f"  {sym}: PCR {pcr:.2f}  得分{sc:+.2f}{exp_s}")
-            if sig:
-                print(f"      {sig}")
+        print("\n[期权] 事实数据（如何解读见 references/signal-interpretation.md）")
+        for sym, pcr, cv, pv, dens, exp in _opt_rows:
+            seg = [f"PCR {pcr:.2f}" if pcr is not None else "PCR n/a"]
+            if cv is not None and pv is not None:
+                seg.append(f"Call {cv/1e4:.0f}万 / Put {pv/1e4:.0f}万")
+            if dens is not None:
+                seg.append(f"±10%内 {dens} 档行权价")
+            if exp:
+                seg.append(f"近月 {exp}")
+            print(f"  {sym}: " + " · ".join(seg))
 
-    if _sm_rows:
-        print("\n[聪明钱]  资金流口径：当日主力净流入（亿元）")
-        for sym, net, trend, sc, sig in _sm_rows:
-            net_s = f"{net:+.2f}亿" if net is not None else "n/a"
-            print(f"  {sym}: {net_s}  {trend}  得分{sc:+.2f}")
-            if sig:
-                print(f"      {sig}")
-
-    if _conf_rows:
-        print("\n[共振提示]")
-        for sym, note in _conf_rows:
-            print(f"  {sym}: {note}")
+    if _flow_rows:
+        print("\n[资金流] 事实数据（单位：亿元）")
+        for sym, net, o30, c30, pat in _flow_rows:
+            seg = [f"当日净流入 {net:+.2f}" if net is not None else "当日 n/a"]
+            if o30 is not None:
+                seg.append(f"开盘30分 {o30:+.2f}")
+            if c30 is not None:
+                seg.append(f"尾盘30分 {c30:+.2f}")
+            if pat:
+                seg.append(pat)
+            print(f"  {sym}: " + " · ".join(seg))
 
     if _val_rows:
         print("\n[同业估值]")
