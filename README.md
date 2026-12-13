@@ -1037,7 +1037,11 @@ ADX<20 且 Hurst<0.5   → RANGE       网格/布林带
 | `docs/*.svg` | README 直接引用，矢量无损 |
 | `docs/*.drawio` | 用 [draw.io](https://app.diagrams.net) 打开可编辑 |
 
-**修改方式**：用 draw.io 打开 `.drawio`，改完导出 SVG 覆盖同名文件即可。
+**样式**：卡片式设计（白底 + 左侧色条 + 线性图标 + 渐变 + 投影 + 层级标签），
+连接线走正交路由并绕开节点，不用直穿。
+
+**修改方式**：用 [draw.io](https://app.diagrams.net) 打开 `.drawio`，改完导出 SVG 覆盖同名文件即可。
+drawio 版保留了渐变（gradientColor）与投影（shadow），打开即是完整样式。
 
 **重新生成**：布局定义在 `scripts/gen_diagrams.py`，改完跑：
 
