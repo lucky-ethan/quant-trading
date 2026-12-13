@@ -1,0 +1,98 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 520" width="1080" height="520" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',PingFang SC,sans-serif">
+<defs>
+<filter id="sh" x="-20%" y="-20%" width="140%" height="140%">
+<feDropShadow dx="0" dy="2" stdDeviation="3" flood-color="#0f172a" flood-opacity="0.10"/>
+</filter>
+<marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+<path d="M0 0 L10 5 L0 10 z" fill="#64748b"/></marker>
+<marker id="ard" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+<path d="M0 0 L10 5 L0 10 z" fill="#a8b6c9"/></marker>
+</defs>
+<rect width="1080" height="520" fill="#fbfcfe"/>
+<g stroke="#e3e9f2" stroke-width="1">
+<path d="M0 0 V520"/>
+<path d="M40 0 V520"/>
+<path d="M80 0 V520"/>
+<path d="M120 0 V520"/>
+<path d="M160 0 V520"/>
+<path d="M200 0 V520"/>
+<path d="M240 0 V520"/>
+<path d="M280 0 V520"/>
+<path d="M320 0 V520"/>
+<path d="M360 0 V520"/>
+<path d="M400 0 V520"/>
+<path d="M440 0 V520"/>
+<path d="M480 0 V520"/>
+<path d="M520 0 V520"/>
+<path d="M560 0 V520"/>
+<path d="M600 0 V520"/>
+<path d="M640 0 V520"/>
+<path d="M680 0 V520"/>
+<path d="M720 0 V520"/>
+<path d="M760 0 V520"/>
+<path d="M800 0 V520"/>
+<path d="M840 0 V520"/>
+<path d="M880 0 V520"/>
+<path d="M920 0 V520"/>
+<path d="M960 0 V520"/>
+<path d="M1000 0 V520"/>
+<path d="M1040 0 V520"/>
+<path d="M0 0 H1080"/>
+<path d="M0 40 H1080"/>
+<path d="M0 80 H1080"/>
+<path d="M0 120 H1080"/>
+<path d="M0 160 H1080"/>
+<path d="M0 200 H1080"/>
+<path d="M0 240 H1080"/>
+<path d="M0 280 H1080"/>
+<path d="M0 320 H1080"/>
+<path d="M0 360 H1080"/>
+<path d="M0 400 H1080"/>
+<path d="M0 440 H1080"/>
+<path d="M0 480 H1080"/>
+</g>
+<path d="M204 260.0 C218.0 260.0 218.0 260.0 232 260.0" fill="none" stroke="#64748b" stroke-width="1.8" marker-end="url(#ar)" opacity="0.85"/>
+<path d="M408 260.0 C428.0 260.0 428.0 94.0 448 94.0" fill="none" stroke="#64748b" stroke-width="1.8" marker-end="url(#ar)" opacity="0.85"/>
+<path d="M408 260.0 C428.0 260.0 428.0 196.0 448 196.0" fill="none" stroke="#64748b" stroke-width="1.8" marker-end="url(#ar)" opacity="0.85"/>
+<path d="M408 260.0 C428.0 260.0 428.0 298.0 448 298.0" fill="none" stroke="#64748b" stroke-width="1.8" marker-end="url(#ar)" opacity="0.85"/>
+<path d="M408 260.0 C428.0 260.0 428.0 400.0 448 400.0" fill="none" stroke="#a8b6c9" stroke-width="1.8" stroke-dasharray="5 4" marker-end="url(#ard)" opacity="0.85"/>
+<path d="M616 94.0 C640.0 94.0 640.0 260.0 664 260.0" fill="none" stroke="#64748b" stroke-width="1.8" marker-end="url(#ar)" opacity="0.85"/>
+<path d="M616 196.0 C640.0 196.0 640.0 260.0 664 260.0" fill="none" stroke="#64748b" stroke-width="1.8" marker-end="url(#ar)" opacity="0.85"/>
+<path d="M616 298.0 C640.0 298.0 640.0 260.0 664 260.0" fill="none" stroke="#64748b" stroke-width="1.8" marker-end="url(#ar)" opacity="0.85"/>
+<path d="M616 400.0 C640.0 400.0 640.0 260.0 664 260.0" fill="none" stroke="#a8b6c9" stroke-width="1.8" stroke-dasharray="5 4" marker-end="url(#ard)" opacity="0.85"/>
+<path d="M832 260.0 C854.0 260.0 854.0 260.0 876 260.0" fill="none" stroke="#64748b" stroke-width="1.8" marker-end="url(#ar)" opacity="0.85"/>
+<g filter="url(#sh)"><rect x="28" y="216" width="176" height="88" rx="10" ry="10" fill="#eef2f7" stroke="#64748b" stroke-width="1.6"/></g>
+<rect x="28" y="224" width="3.5" height="72" rx="2" fill="#64748b" opacity="0.9"/>
+<text x="116.0" y="258.0" text-anchor="middle" font-size="14.5" font-weight="700" fill="#1e293b">Longbridge</text>
+<text x="116.0" y="276.0" text-anchor="middle" font-size="11.5" fill="#4a5b70">CLI 唯一数据源</text>
+<g filter="url(#sh)"><rect x="232" y="216" width="176" height="88" rx="10" ry="10" fill="#e8f1fe" stroke="#2563eb" stroke-width="1.6"/></g>
+<rect x="232" y="224" width="3.5" height="72" rx="2" fill="#2563eb" opacity="0.9"/>
+<text x="320.0" y="258.0" text-anchor="middle" font-size="14.5" font-weight="700" fill="#0f2a5c">data_adapter</text>
+<text x="320.0" y="276.0" text-anchor="middle" font-size="11.5" fill="#3b6299">缓存 · 降级 · 完整性</text>
+<g filter="url(#sh)"><rect x="448" y="56" width="168" height="76" rx="10" ry="10" fill="#e7f8f0" stroke="#0d9f6e" stroke-width="1.6"/></g>
+<rect x="448" y="64" width="3.5" height="60" rx="2" fill="#0d9f6e" opacity="0.9"/>
+<text x="532.0" y="92.0" text-anchor="middle" font-size="14.5" font-weight="700" fill="#0a4732">indicators</text>
+<text x="532.0" y="110.0" text-anchor="middle" font-size="11.5" fill="#1d7a58">ADX/Hurst/ATR/均线</text>
+<g filter="url(#sh)"><rect x="448" y="158" width="168" height="76" rx="10" ry="10" fill="#e7f8f0" stroke="#0d9f6e" stroke-width="1.6"/></g>
+<rect x="448" y="166" width="3.5" height="60" rx="2" fill="#0d9f6e" opacity="0.9"/>
+<text x="532.0" y="194.0" text-anchor="middle" font-size="14.5" font-weight="700" fill="#0a4732">regime</text>
+<text x="532.0" y="212.0" text-anchor="middle" font-size="11.5" fill="#1d7a58">市况 + 交叉验证</text>
+<g filter="url(#sh)"><rect x="448" y="260" width="168" height="76" rx="10" ry="10" fill="#e7f8f0" stroke="#0d9f6e" stroke-width="1.6"/></g>
+<rect x="448" y="268" width="3.5" height="60" rx="2" fill="#0d9f6e" opacity="0.9"/>
+<text x="532.0" y="296.0" text-anchor="middle" font-size="14.5" font-weight="700" fill="#0a4732">money_flow</text>
+<text x="532.0" y="314.0" text-anchor="middle" font-size="11.5" fill="#1d7a58">资金流 · 温度 · 盘口</text>
+<g filter="url(#sh)"><rect x="448" y="362" width="168" height="76" rx="10" ry="10" fill="#e7f8f0" stroke="#0d9f6e" stroke-width="1.6"/></g>
+<rect x="448" y="370" width="3.5" height="60" rx="2" fill="#0d9f6e" opacity="0.9"/>
+<text x="532.0" y="398.0" text-anchor="middle" font-size="14.5" font-weight="700" fill="#0a4732">options</text>
+<text x="532.0" y="416.0" text-anchor="middle" font-size="11.5" fill="#1d7a58">PCR · 行权价密度</text>
+<g filter="url(#sh)"><rect x="664" y="208" width="168" height="104" rx="10" ry="10" fill="#e8f1fe" stroke="#2563eb" stroke-width="1.6"/></g>
+<rect x="664" y="216" width="3.5" height="88" rx="2" fill="#2563eb" opacity="0.9"/>
+<text x="748.0" y="258.0" text-anchor="middle" font-size="14.5" font-weight="700" fill="#0f2a5c">scan.py</text>
+<text x="748.0" y="276.0" text-anchor="middle" font-size="11.5" fill="#3b6299">六维交叉 → A/B/C/D</text>
+<g filter="url(#sh)"><rect x="876" y="200" width="172" height="120" rx="10" ry="10" fill="#f1ecfd" stroke="#7c5cf0" stroke-width="1.6"/></g>
+<rect x="876" y="208" width="3.5" height="104" rx="2" fill="#7c5cf0" opacity="0.9"/>
+<text x="962.0" y="258.0" text-anchor="middle" font-size="14.5" font-weight="700" fill="#2e1d63">模型判断</text>
+<text x="962.0" y="276.0" text-anchor="middle" font-size="11.5" fill="#5b45a8">矛盾分析 · 输出收敛</text>
+<text x="24" y="34" font-size="13" font-weight="700" fill="#475569" letter-spacing="0.5">数据流</text>
+<text x="540.0" y="502" text-anchor="middle" font-size="11.5" fill="#7c8ba1">虚线 = 可选维度（默认不取，显式开启）</text>
+</svg>
