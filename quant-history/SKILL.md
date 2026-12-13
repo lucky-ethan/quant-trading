@@ -10,6 +10,7 @@
 | 复盘：上次判断后变了什么 | `compare.py` |
 | 沉淀一条规律 | `lesson.py add` |
 | 分析前先查已有经验 | `lesson.py search` |
+| 历史类似情况下概率是多少 | `analogy.py` |
 
 ## 核心循环
 
@@ -21,7 +22,7 @@
 
 **没有这个循环，每次分析都是孤立的，不会积累。**
 
-## 三个脚本
+## 四个脚本
 
 ### 1. snapshot.py — 存档
 
@@ -121,6 +122,33 @@ python3 lesson.py verify L001 --result hit --note "已验证：MU继续下跌"
 ```
 
 改 `config/paths.json` 的 `root` 可换位置（如 iCloud 同步目录）。
+
+### 4. analogy.py — 历史相似性（事件研究）
+
+**回答「历史上出现这个信号时，后来发生了什么」。**
+
+```bash
+# 单标的
+python3 analogy.py --symbol NVDA.US --signal oversold_in_downtrend
+
+# 多标的合并（样本更多，但独立性打折）
+python3 analogy.py --group ai_semis --signal breakout_with_volume
+
+# 自定义信号
+python3 analogy.py --symbol MU.US --expr "r250 > 1.5 and r60 < -0.15"
+```
+
+输出：出现次数、胜率、平均/中位/分位数、最好最差、期间最大不利波动。
+
+**三个关键处理**（否则结论会失真）：
+1. **按事件统计，不按日计数**——连续 12 天命中只是 1 次事件
+2. **跨标的按日期去重**——全板块同时命中是 1 次宏观事件
+3. **样本 <10 不输出结论**——1 次样本的"胜率 100%"没有意义
+
+信号定义在 `config/signals.json`，可自己加。
+
+> ⚠️ **必读**：`references/analogy-method.md` 的五个陷阱（样本不足、重叠、
+> 幸存者偏差、过拟合、状态依赖）。这个工具最诚实的用法是**敢说「样本不够」**。
 
 ## 与其他 skill 的关系
 

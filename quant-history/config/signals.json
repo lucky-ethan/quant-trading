@@ -1,0 +1,68 @@
+{
+  "_readme": [
+    "历史相似性分析的信号定义。",
+    "expr 用 pandas.eval 语法，可用字段见下方 available 列表。",
+    "所有值都用小数（0.1 = 10%），不要写百分号。",
+    "改这里即可增减信号，无需改代码。"
+  ],
+
+  "available": {
+    "close": "收盘价",
+    "adx": "ADX(14) 趋势强度",
+    "rsi": "RSI(14)",
+    "ma20": "20 日均线",
+    "ma50": "50 日均线",
+    "atr": "ATR(14)",
+    "dev_ma20": "距 MA20 偏离（小数，-0.12 = 低于 12%）",
+    "dev_ma50": "距 MA50 偏离",
+    "r5": "5 日收益（小数）",
+    "r20": "20 日收益",
+    "r60": "60 日收益",
+    "r250": "250 日收益",
+    "vol_ratio": "近 5 日成交量 / 20 日均量"
+  },
+
+  "signals": {
+    "oversold_in_downtrend": {
+      "label": "强下跌趋势中的超卖",
+      "expr": "adx > 40 and rsi < 35 and dev_ma50 < -0.20",
+      "why": "趋势很强但已深跌，历史上是继续跌还是反弹？"
+    },
+    "deep_drop_high_vol": {
+      "label": "高波动深跌",
+      "expr": "r20 < -0.20 and adx > 30",
+      "why": "20 日跌超 20% 且趋势强度高"
+    },
+    "cycle_top_signature": {
+      "label": "周期见顶特征",
+      "expr": "r250 > 1.5 and r60 < -0.15",
+      "why": "一年大涨后中期转跌（MU/AMD 这类周期股的特征）"
+    },
+    "breakout_with_volume": {
+      "label": "放量突破",
+      "expr": "close > ma20 and dev_ma20 > 0.05 and vol_ratio > 1.5",
+      "why": "站上均线 5% 以上且放量"
+    },
+    "overbought_extension": {
+      "label": "超买延伸",
+      "expr": "rsi > 70 and dev_ma20 > 0.15",
+      "why": "RSI 高位且远离均线，历史是否回踩"
+    },
+    "ma_death_cross_zone": {
+      "label": "均线空头排列初期",
+      "expr": "dev_ma20 < -0.05 and dev_ma50 < -0.10 and adx > 25",
+      "why": "价格跌破两条均线且趋势确认"
+    },
+    "low_vol_squeeze": {
+      "label": "低波动收敛",
+      "expr": "adx < 15 and abs(dev_ma20) < 0.03",
+      "why": "趋势弱且贴着均线，历史是否变盘"
+    }
+  },
+
+  "horizons": [5, 10, 20, 60],
+  "_horizons_note": "统计信号出现后第 N 个交易日的收益",
+
+  "min_samples": 10,
+  "_min_samples_note": "低于此样本数不输出结论，只提示样本不足"
+}
