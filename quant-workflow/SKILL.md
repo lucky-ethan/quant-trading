@@ -185,8 +185,16 @@ python3 scan.py --market US --symbols NVDA.US AAPL.US
 python3 scan.py --market CN --symbols 600519.SH
 python3 scan.py --market HK --symbols 700.HK
 python3 scan.py --symbols NVDA.US --deep         # 附多周期共振
-python3 scan.py --symbols NVDA.US --no-options   # 跳过期权（更快）
+python3 scan.py --symbols NVDA.US --options      # 附加期权 PCR（默认关闭）
 python3 scan.py --symbols NVDA.US --no-smart-money  # 跳过资金流/情绪
+```
+
+**并发**：默认 4 个标的并行。单标的约 40 秒（其中 38 秒在等 CLI 返回），
+3 标的从串行 57s 降到 30s，8 标的从 276s 降到 63s。
+
+```bash
+python3 scan.py --symbols A B C --workers 6   # 提高并发（实测 6 未触发限流）
+python3 scan.py --symbols A B C --serial      # 串行，调试用
 ```
 
 脚本输出只给**事实**，不给结论：

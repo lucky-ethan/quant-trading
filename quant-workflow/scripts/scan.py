@@ -62,16 +62,50 @@ def market_context(provider, market: str = "US", cross_check: bool = True) -> di
     """
     from markets import benchmark_of, vix_proxy_of
 
-    bench = benchmark_of(market)
-    idx = completed_bars(provider.kline(bench, "day", 300))
+    from concurrent.futures import ThreadPoolExecutor
 
-    vix = None
+    bench = benchmark_of(market)
     vp = vix_proxy_of(market)
-    if vp:
+
+    # 主基准 + 辅助指数 + VIX 一起并行取（每次 CLI 调用约 3-4 秒，串行会叠加）
+    aux = [s for s, _ in AUX_BENCHMARKS.get(market.upper(), []) if s != bench] \
+        if cross_check else []
+    want = [bench] + aux
+
+    def _fetch_kline(sym):
         try:
-            vix = provider.quote([vp])[0]["last"]
+            return sym, completed_bars(provider.kline(sym, "day", 300))
         except Exception:
-            vix = None
+            return sym, None
+
+    def _fetch_vix():
+        if not vp:
+            return None
+        try:
+            return provider.quote([vp])[0]["last"]
+        except Exception:
+            return None
+
+    frames: dict = {}
+    vix = None
+    with ThreadPoolExecutor(max_workers=min(5, len(want) + 1)) as ex:
+        kfuts = {ex.submit(_fetch_kline, sym): sym for sym in want}
+        vfut = ex.submit(_fetch_vix) if vp else None
+        for f, sym in kfuts.items():
+            try:
+                k, d = f.result()
+                frames[k] = d
+            except Exception:
+                frames[sym] = None
+        if vfut is not None:
+            try:
+                vix = vfut.result()
+            except Exception:
+                vix = None
+
+    idx = frames.get(bench)
+    if idx is None or len(idx) < 60:
+        raise RuntimeError(f"主基准 {bench} K 线不可用，无法判定市况")
 
     r = rg.detect(idx, vix=vix)
     r["route"] = rg.route(r["regime"])
@@ -85,10 +119,10 @@ def market_context(provider, market: str = "US", cross_check: bool = True) -> di
         for sym, label in AUX_BENCHMARKS.get(market.upper(), []):
             if sym == bench:
                 continue
+            d2 = frames.get(sym)
+            if d2 is None or len(d2) < 60:
+                continue
             try:
-                d2 = completed_bars(provider.kline(sym, "day", 300))
-                if len(d2) < 60:
-                    continue
                 rr = rg.detect(d2)
                 peers.append({"symbol": sym, "label": label,
                               "regime": rr["regime"],
@@ -374,6 +408,10 @@ def main():
                     help="附加期权数据（PCR）；无 OPRA 权限时信息量有限，默认关闭")
     ap.add_argument("--no-smart-money", action="store_true", dest="no_sm",
                     help="跳过资金流与情绪温度")
+    ap.add_argument("--workers", type=int, default=4,
+                    help="并发处理标的数（默认 4；实测 6 并发未触发限流）")
+    ap.add_argument("--serial", action="store_true",
+                    help="串行处理，用于调试（不并发）")
     args = ap.parse_args()
 
     p = get_provider()
@@ -422,13 +460,35 @@ def main():
             print(f"  ⚠️ 事件检查失败，跳过：{type(e).__name__}: {e}", flush=True)
             evs = {}
 
+    def _work(sym):
+        return analyze_symbol(p, sym, mkt, deep=args.deep,
+                              event=evs.get(sym), valuation=args.valuation,
+                              opt=args.with_options,
+                              flow=not args.no_sm)
+
     rows = []
-    for s in symbols:
-        print(f"  · {s}", flush=True)
-        rows.append(analyze_symbol(p, s, mkt, deep=args.deep,
-                                   event=evs.get(s), valuation=args.valuation,
-                                   opt=args.with_options,
-                                   flow=not args.no_sm))
+    if args.serial or len(symbols) <= 1:
+        for sym in symbols:
+            print(f"  · {sym}", flush=True)
+            rows.append(_work(sym))
+    else:
+        from concurrent.futures import ThreadPoolExecutor, as_completed
+        workers = max(1, min(args.workers, len(symbols)))
+        print(f"  · {len(symbols)} 个标的，并发 {workers}", flush=True)
+        with ThreadPoolExecutor(max_workers=workers) as ex:
+            futs = {ex.submit(_work, sym): sym for sym in symbols}
+            for fut in as_completed(futs):
+                sym = futs[fut]
+                try:
+                    r = fut.result()
+                except Exception as e:
+                    r = {"symbol": sym, "error": f"{type(e).__name__}: {str(e)[:100]}"}
+                rows.append(r)
+                mark = "✗" if r.get("error") else "✓"
+                print(f"  {mark} {sym}", flush=True)
+        # 恢复传入顺序（后续按 grade 排序不受影响，但保持可预期）
+        order = {sym: i for i, sym in enumerate(symbols)}
+        rows.sort(key=lambda r: order.get(r.get("symbol"), 999))
 
     df = pd.DataFrame(rows)
     if "grade" in df:

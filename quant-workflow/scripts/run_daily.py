@@ -325,9 +325,32 @@ def main():
         except Exception as e:
             print(f"  ⚠️ 事件检查失败，跳过：{type(e).__name__}: {e}", flush=True)
 
-    for s in universe:
-        print(f"  · {s}", flush=True)
-        rows.append(scan.analyze_symbol(p, s, mkt, deep=args.deep, event=evs.get(s)))
+    # 标的间并发（每个标的内部约 12 秒 CLI 等待，串行会线性叠加）
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+    workers = max(1, min(getattr(args, "workers", 4), len(universe)))
+    if workers <= 1 or len(universe) <= 1:
+        for s in universe:
+            print(f"  · {s}", flush=True)
+            rows.append(scan.analyze_symbol(p, s, mkt, deep=args.deep,
+                                            event=evs.get(s)))
+    else:
+        print(f"  · {len(universe)} 个标的，并发 {workers}", flush=True)
+
+        def _work(sym):
+            return scan.analyze_symbol(p, sym, mkt, deep=args.deep,
+                                       event=evs.get(sym))
+
+        with ThreadPoolExecutor(max_workers=workers) as ex:
+            futs = {ex.submit(_work, s): s for s in universe}
+            for fut in as_completed(futs):
+                s = futs[fut]
+                try:
+                    rows.append(fut.result())
+                except Exception as e:
+                    rows.append({"symbol": s, "error": str(e)[:100]})
+                print(f"  ✓ {s}", flush=True)
+        order = {s: i for i, s in enumerate(universe)}
+        rows.sort(key=lambda r: order.get(r.get("symbol"), 999))
 
     mom = None
     if not args.no_momentum:

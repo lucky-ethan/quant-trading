@@ -17,6 +17,7 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+import threading
 from abc import ABC, abstractmethod
 from pathlib import Path
 from typing import Iterable
@@ -72,6 +73,7 @@ class LongbridgeProvider(DataProvider):
         self.timeout = timeout
         self.cache = cache
         self._mem: dict[str, list[dict]] = {}
+        self._lock = threading.Lock()
 
     # -- 底层调用 --------------------------------------------------
     def _run(self, args: list[str]) -> list | dict:
@@ -147,8 +149,10 @@ class LongbridgeProvider(DataProvider):
               adjust: str = "forward", session: str = "intraday") -> pd.DataFrame:
         period = _PERIOD_ALIAS.get(period.lower(), period.lower())
         key = f"{symbol}|{period}|{count}|{adjust}|{session}"
-        if self.cache and key in self._mem:
-            return self._mem[key].copy()
+        if self.cache:
+            with self._lock:
+                if key in self._mem:
+                    return self._mem[key].copy()
 
         raw = self._run([
             "kline", symbol, "--period", period, "--count", str(count),
@@ -171,7 +175,8 @@ class LongbridgeProvider(DataProvider):
             raise DataError(f"{symbol} K 线清洗后为空")
 
         if self.cache:
-            self._mem[key] = df
+            with self._lock:
+                self._mem[key] = df
         return df.copy()
 
     # -- 新闻 ------------------------------------------------------
