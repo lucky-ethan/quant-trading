@@ -259,6 +259,13 @@ python3 scan.py --symbols A B C --serial      # 串行，调试用
 
 **没有日志就没有学习**——`signals.jsonl` 是日后算信号胜率的唯一依据。
 
+更完整的历史沉淀（快照对比 + 经验库）用 `quant-history`：
+
+```bash
+python3 ~/.workbuddy/skills/quant-history/scripts/snapshot.py --note "判断说明"
+python3 ~/.workbuddy/skills/quant-history/scripts/compare.py
+```
+
 ## 三条铁律
 
 1. **不确定就不做**——真实流程里，大部分时候答案是"不交易"
@@ -274,3 +281,5 @@ python3 tests/test_all.py     # 192 条断言，覆盖全部 5 个 skill
 ## 依赖
 
 `quant-core` · `quant-signals` · `quant-portfolio` · `quant-research`
+
+**协作**：`quant-history` 负责历史快照与经验沉淀，与本 skill 配合形成「分析 → 存档 → 复盘」闭环。

@@ -14,7 +14,7 @@ set -uo pipefail
 
 REPO="/Users/chukun/work/workspace/ai-work/quant-trading"
 SKILLS="$HOME/.workbuddy/skills"
-DIRS=(quant-core quant-signals quant-portfolio quant-research quant-workflow)
+DIRS=(quant-core quant-signals quant-portfolio quant-research quant-workflow quant-history)
 
 # 永不同步（个人数据 / 构建产物）
 EXCLUDES=(

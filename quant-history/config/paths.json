@@ -1,0 +1,35 @@
+{
+  "_readme": [
+    "历史借鉴库的路径与行为配置。",
+    "改 root 即可把库放到别处（如 iCloud 同步目录）。"
+  ],
+
+  "root": "~/work/AI量化/历史借鉴",
+
+  "dirs": {
+    "snapshots": "snapshots",
+    "lessons": "lessons",
+    "strategy_runs": "strategy-runs",
+    "comparisons": "comparisons"
+  },
+
+  "snapshot": {
+    "keep_days": 0,
+    "_keep_days_note": "0 = 永久保留。设为正数则自动清理超期快照（谨慎）",
+    "auto_compare_with": "previous",
+    "_auto_compare_note": "保存快照后自动与上一次对比：previous / none"
+  },
+
+  "compare": {
+    "significant": {
+      "regime_change": true,
+      "pct_change_abs": 10.0,
+      "vol_change_abs": 5.0,
+      "corr_change_abs": 0.15,
+      "adx_change_abs": 8.0
+    },
+    "_note": "超过这些阈值的变化才会在对比报告里标记为显著"
+  },
+
+  "watchlist_source": "quant-workflow/config/watchlist.json"
+}

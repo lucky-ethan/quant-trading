@@ -19,6 +19,7 @@
 - [指标体系](#指标体系)
 - [方法论：三层递进](#方法论三层递进)
 - [快速开始](#快速开始)
+- [历史借鉴与自我进化](#历史借鉴与自我进化)
 - [退出策略](#退出策略)
 - [示例报告](#示例报告)
 - [怎么用：五个场景](#怎么用五个场景)
@@ -94,6 +95,8 @@ if pcr < 0.5:
 <img src="docs/arch-layers.svg" alt="五层架构" width="100%">
 
 > 可编辑源：[`docs/arch-layers.drawio`](docs/arch-layers.drawio) — 用 draw.io 打开可改结构、配色、文字
+>
+> `quant-history` 与 workflow 平级，负责历史沉淀，图中未画出以免过密。
 
 | Skill | 一句话 | 单独可用 |
 |---|---|---|
@@ -102,6 +105,7 @@ if pcr < 0.5:
 | **portfolio** | 决定买多少 | ✅ 需 core |
 | **research** | 验证策略、选股 | ✅ 需 core + signals |
 | **workflow** | 一条命令出完整结论 | ✅ 需全部 |
+| **history** | 历史快照 · 对比 · 经验库 | ✅ 需 workflow |
 
 **关键设计：`portfolio` 不依赖 `signals`。**
 只想要仓位管理的人，拿走 `core + portfolio` 两个目录即可。
@@ -412,6 +416,70 @@ ln -s $(pwd)/quant-workflow  ~/.workbuddy/skills/quant-workflow
 ```
 
 然后对 AI 说「分析一下 NVDA」即可。
+
+---
+
+## 历史借鉴与自我进化
+
+**单次分析告诉你「现在是什么」，历史库告诉你「上次怎么想的、对没对」。**
+
+### 核心循环
+
+```
+分析 → 存快照 → 过一段对比 → 提炼经验 → 改进下次分析
+        ↑                                    ↓
+        └────────────────────────────────────┘
+```
+
+### 三个命令
+
+```bash
+# 存快照（note 必写，否则三天后不知道为什么存）
+python3 quant-history/scripts/snapshot.py --note "NVDA 判断不能买，等 MA20"
+
+# 对比最近两次，找显著变化
+python3 quant-history/scripts/compare.py --save
+
+# 沉淀一条可证伪的经验
+python3 quant-history/scripts/lesson.py add "存储周期见顶特征" \
+  --claim "250日涨幅>150%且60日跌幅>15%，大概率是周期顶" \
+  --evidence "MU 2026-12: 250日+214%, 60日-22.6%" \
+  --scope "存储/半导体周期股" \
+  --invalid "若突破250日高点，则周期继续"
+```
+
+### 数据存放
+
+```
+~/work/AI量化/历史借鉴/
+├── snapshots/       每次特征快照（JSON + MD，可对比）
+├── lessons/         经验条目（含验证状态 hit/miss）
+├── strategy-runs/   策略版本记录（预留）
+└── comparisons/     对比报告存档
+```
+
+### 两个用途
+
+**① 策略升级的数据依据**
+
+```
+改之前 → snapshot --note "v1 基线"
+改之后 → snapshot --note "v2 上线"
+       → compare 两份，看判定有没有变好
+```
+
+**② Agent 自我进化**
+
+```
+分析前 → lesson search 相关关键词 → 读已验证的经验
+分析后 → 发现新规律 → lesson add
+       → 原经验被证伪 → lesson verify <id> --result miss
+```
+
+**关键**：经验必须可证伪。`"注意风险"` 这种永远正确的话没有信息量，
+要写成 `"年化波动>70%时单票不超5%"`。
+
+详见 `quant-history/SKILL.md` 与 `references/evolution-guide.md`。
 
 ---
 
