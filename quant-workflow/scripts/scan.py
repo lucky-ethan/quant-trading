@@ -165,8 +165,17 @@ def analyze_symbol(provider, symbol: str, mkt: dict, deep: bool = False,
     if len(df) < 60:
         return {"symbol": symbol, "error": "K线不足"}
 
-    # 数据完整性检查：截断/空值/异常价 → 决定是否可用于指标计算
+    # 数据可信度：两层检查，复用同一个 df，零额外取数
+    #   ① kline_integrity — 截断 / 空值 / 非正价（取数层）
+    #   ② verify.sanity_check — 插针 / 零成交量 / 数据陈旧（质量层）
     integ = kline_integrity(df, requested_count=300)
+    sanity = None
+    try:
+        import verify as _verify
+        sanity = _verify.sanity_check(df, symbol, check_fresh=True)
+    except Exception:
+        sanity = None
+
     liq = mf.liquidity_check(df)
     e = ind.enrich(df)
     last = e.iloc[-1]
@@ -186,8 +195,19 @@ def analyze_symbol(provider, symbol: str, mkt: dict, deep: bool = False,
         "pressure": round(mf.buy_sell_pressure(df)["pressure"], 2),
         "data_ok": integ["ok"],
     }
-    if not integ["ok"]:
-        out["data_issues"] = "；".join(integ["issues"])[:100]
+
+    # 合并两层检查的结论
+    _issues = list(integ.get("issues") or [])
+    if sanity:
+        _issues += [i.get("msg", "") for i in sanity.get("issues", [])]
+    trust = "可信"
+    if not integ["ok"] or (sanity and not sanity.get("ok", True)):
+        trust = "不可信"
+    elif _issues:
+        trust = "存疑"
+    out["data_trust"] = trust
+    if _issues:
+        out["data_issues"] = "；".join(x for x in _issues if x)[:160]
 
     regime = mkt["regime"]
 
@@ -501,9 +521,11 @@ def main():
     if _val_cols:
         df = df.drop(columns=_val_cols)
 
-    if "data_ok" in df.columns:
-        df["数据"] = df["data_ok"].map(lambda x: "" if x else "⚠️可疑")
-        df = df.drop(columns=[c for c in ("data_ok", "data_issues") if c in df.columns])
+    if "data_trust" in df.columns:
+        df["数据"] = df["data_trust"].map(
+            lambda x: "" if x == "可信" else ("⚠️存疑" if x == "存疑" else "🚫不可信"))
+        df = df.drop(columns=[c for c in ("data_ok", "data_trust", "data_issues")
+                              if c in df.columns])
 
     if "event_block_new" in df.columns:
         df["事件"] = df["event_block_new"].map(lambda x: "🚫拦截" if x else "")

@@ -112,6 +112,7 @@ python3 -c "import events;print(events.effective_weight('2026-12-11T21:00:00Z'))
 | 分析框架（矛盾分析 + 信号解读 + 输出模板） | `references/analysis-framework.md` |
 | 工作流 SOP（组合层 + 技术层六步） | `references/workflow-sop.md` |
 | 输出模板（结构 + 反例 + 校验） | `references/output-template.md` |
+| **退出策略**（止损/止盈/时间止损） | `references/exit-strategy.md` |
 
 ## 输出规范（强制）
 
@@ -138,6 +139,7 @@ python3 scripts/validate_report.py report.md
 | 看多 | ≥3 条，每条含数据 |
 | 看空 | ≥3 条，每条含数据（**不是稻草人**） |
 | 裁决 | 哪方占优，为什么 |
+| 交易计划 | 入场 + 止损 + 移动止损 + 分批退出 + 时间止损 |
 | 风险点 | ≥1 条，**每条含具体数字** |
 | 证伪条件 | 可量测的阈值与时间窗口 |
 

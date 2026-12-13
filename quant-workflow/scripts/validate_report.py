@@ -37,12 +37,16 @@ MIN_RISK = 1
 
 
 def _split_sections(text: str) -> dict[str, str]:
-    """按 ## 标题切分章节，返回 {标题: 内容}"""
+    """按二级标题（##）切分章节，返回 {标题: 内容}
+
+    只切 ## 不切 ###——否则「## 交易计划」下的「### 入场 / ### 退出」
+    会被切成独立章节，导致主章节内容被掏空、检查失效。
+    """
     out: dict[str, str] = {}
     cur = None
     buf: list[str] = []
     for line in text.split("\n"):
-        m = re.match(r'^#{2,3}\s*(.+?)\s*$', line)
+        m = re.match(r'^##\s+(.+?)\s*$', line)
         if m:
             if cur is not None:
                 out[cur] = "\n".join(buf).strip()
@@ -128,6 +132,20 @@ def validate(text: str) -> dict:
             "含数字" if _has_number(block) else "只有形容词，无可验证数据")
     else:
         add("风险点数量", False, "章节缺失")
+
+    # 5.5) 交易计划必须含退出要素
+    key = next((k for k in secs if "交易计划" in k or "操作建议" in k), None)
+    if key:
+        body = secs[key]
+        has_stop = bool(re.search(r'止损', body))
+        has_exit = bool(re.search(r'止盈|移动止损|分批|目标', body))
+        has_pos = bool(re.search(r'仓位|\d+\s*%', body))
+        add("计划含止损", has_stop, "有" if has_stop else "缺止损位")
+        add("计划含退出规则", has_exit,
+            "有" if has_exit else "只有止损没有止盈/移动止损")
+        add("计划含仓位", has_pos, "有" if has_pos else "缺仓位比例")
+    else:
+        add("交易计划存在", False, "章节缺失")
 
     # 6) 证伪条件非空
     key = next((k for k in secs if "证伪条件" in k), None)
