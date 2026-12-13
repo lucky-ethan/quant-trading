@@ -11,7 +11,9 @@
 
 为什么不做判断：同样的净流出 7 亿，在下跌初期是恐慌出逃，在末期可能是
 最后洗盘。判断需要结合趋势阶段与消息面，那是模型的事。
-解读框架见 `quant-workflow/references/analysis-framework.md`。
+
+**本模块的输出里不允许出现：score / signal / 方向结论 / 买卖动作。**
+解读框架（自然语言策略）见 `quant-workflow/references/analysis-framework.md`。
 
 用法：
     import money_flow as mf
@@ -34,15 +36,21 @@ import pandas as pd
 # ================================================================
 # 参照系（给模型的锚点，不含结论）
 # ================================================================
+# 只描述「这个数是什么、单位是什么」。
+# 「多少算高、意味着什么」属于策略，写在
+# quant-workflow/references/analysis-framework.md，由模型判断。
 REFERENCE = {
-    "net_yi": "当日主力净流入，单位亿元。绝对值需结合个股流通市值判断",
-    "open_30m": "开盘 30 分钟净流入。机构建仓/出逃常集中在此",
-    "close_30m": "尾盘 30 分钟净流入。护盘或调仓的信号",
-    "temperature": "市场情绪温度 0-100。>80 过热，<20 过冷；变化方向比绝对值重要",
-    "valuation": "估值分 0-100。越高越贵（市场整体，非个股）",
-    "sentiment": "情绪分 0-100。越高越亢奋",
-    "pressure": "买卖压力 0-1，收盘在当日区间的位置均值。>0.6 偏多，<0.4 偏空",
-    "turnover": "日均成交额（美元）。低于 2000 万视为流动性不足",
+    "net_yi": "当日主力净流入，单位亿元（负值为净流出）",
+    "open_30m": "开盘 30 分钟内的净流入，单位亿元",
+    "close_30m": "尾盘 30 分钟内的净流入，单位亿元",
+    "midday": "盘中段（约 30%–70% 交易时间）净流入，单位亿元",
+    "temperature": "市场情绪温度，0-100，市场级指标（非个股）",
+    "valuation": "估值分，0-100，市场整体",
+    "sentiment": "情绪分，0-100，市场整体",
+    "pressure": "买卖压力，0-1，近 20 日收盘价在当日区间位置的均值",
+    "turnover": "20 日均成交额，美元",
+    "pcr": "Put 成交量 / Call 成交量",
+    "put_share": "Put 成交量占总成交量的比例",
 }
 
 
@@ -118,16 +126,20 @@ def spoof_filter(events: list[dict], large_size: float = 10_000,
     return {p for p, (n, c) in stats.items() if n >= min_orders and c / n >= cancel_rate}
 
 
-def iceberg_check(traded_at_price: float, displayed: float, ratio: float = 10.0) -> dict:
-    """冰山：同价累计成交量远超显示挂单量。"""
+def iceberg_check(traded_at_price: float, displayed: float,
+                  ratio: float = 10.0) -> dict:
+    """冰山单：同价累计成交量相对显示挂单量的倍数（事实，不含建议）。
+
+    只回答「是不是冰山、倍数多少」，至于"要不要因此不买"是策略，交模型。
+    """
     if displayed <= 0:
-        return {"iceberg": False}
+        return {"available": False}
     r = traded_at_price / displayed
     return {
+        "available": True,
         "iceberg": r >= ratio,
         "ratio": round(r, 1),
-        "action": "STOP_BUY" if r >= ratio else "NORMAL",
-        "note": "上方可能有隐藏卖压，等冰山融化再进" if r >= ratio else "",
+        "threshold": ratio,
     }
 
 
@@ -139,12 +151,11 @@ def buy_sell_pressure(df: pd.DataFrame, n: int = 20) -> dict:
     d = df.tail(n).copy()
     rng = (d["high"] - d["low"]).replace(0, float("nan"))
     pos = ((d["close"] - d["low"]) / rng).fillna(0.5)
-    pressure = float(pos.mean())          # 0~1，>0.6 偏多，<0.4 偏空
+    pressure = float(pos.mean())          # 0~1，收盘价在区间的位置均值
     vol_weighted = float((pos * d["volume"]).sum() / d["volume"].sum()) if d["volume"].sum() else pressure
     return {
         "pressure": round(pressure, 3),
         "vol_weighted": round(vol_weighted, 3),
-        "bias": "偏多" if pressure > 0.6 else ("偏空" if pressure < 0.4 else "中性"),
     }
 
 

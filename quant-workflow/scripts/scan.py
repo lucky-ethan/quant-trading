@@ -183,7 +183,7 @@ def analyze_symbol(provider, symbol: str, mkt: dict, deep: bool = False,
         "ma50": round(float(last["ma50"]), 2) if pd.notna(last["ma50"]) else None,
         "atr": round(float(last["atr"]), 2) if pd.notna(last["atr"]) else None,
         "liquidity": "OK" if liq["pass"] else "LOW",
-        "pressure": mf.buy_sell_pressure(df)["bias"],
+        "pressure": round(mf.buy_sell_pressure(df)["pressure"], 2),
         "data_ok": integ["ok"],
     }
     if not integ["ok"]:
