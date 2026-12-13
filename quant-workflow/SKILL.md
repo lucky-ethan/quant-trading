@@ -121,6 +121,15 @@ python3 -c "import events;print(events.effective_weight('2026-12-11T21:00:00Z'))
 python3 scripts/validate_report.py report.md
 ```
 
+### 文件命名（强制）
+
+```
+<symbol>-report-<YYYYMMDD>.md        →  ~/work/AI量化/个股分析/
+```
+
+例：`nvda-report-20261213.md`。日期用**分析当天**，数据日期写在报告头部。
+同一标的新分析**覆盖旧文件**，避免看错版本。
+
 ### 六个必填章节
 
 | 章节 | 要求 |
