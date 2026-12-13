@@ -29,6 +29,7 @@ REQUIRED_SECTIONS = {
     "裁决": "哪方占优，为什么",
     "风险点": "至少 1 条，每条必须含具体数字",
     "证伪条件": "什么信号出现时判断失效",
+    "判断有效期": "这个结论多长时间内有效（3日/1周/到下次财报）",
 }
 
 MIN_BULLET = 3          # 多空各至少几条
@@ -137,7 +138,17 @@ def validate(text: str) -> dict:
     else:
         add("证伪条件可检验", False, "章节缺失")
 
-    # 7) 明确的单方向结论（防止"综合来看需关注"式骑墙）
+    # 7) 判断有效期（没有有效期的结论等于永久有效，等于没结论）
+    key = next((k for k in secs if "有效期" in k), None)
+    if key:
+        body = secs[key].strip()
+        has_period = bool(re.search(r'(\d+\s*个?\s*(交易日|日|周|月|天)|财报|到期)', body))
+        add("判断有效期明确", len(body) >= 4 and has_period,
+            f"{len(body)} 字" if has_period else "未说明时间跨度")
+    else:
+        add("判断有效期明确", False, "章节缺失")
+
+    # 8) 明确的单方向结论（防止"综合来看需关注"式骑墙）
     key = next((k for k in secs if "结论" in k), None)
     if key:
         body = _first_line(secs[key])

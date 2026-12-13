@@ -240,7 +240,7 @@ python3 scan.py --symbols A B C --serial      # 串行，调试用
 ## 测试
 
 ```bash
-python3 tests/test_all.py     # 120 条断言，覆盖全部 5 个 skill
+python3 tests/test_all.py     # 192 条断言，覆盖全部 5 个 skill
 ```
 
 ## 依赖

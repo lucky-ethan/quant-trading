@@ -144,7 +144,7 @@
 - 美股点差小、流动性好，滑点优化收益不如小盘股明显
 - 严格禁止用 L2 快照做毫秒级自动打单（延迟几十 ms 到 3 s）
 
-**代码**：`scripts/strategies/microstructure.py`
+**代码**：`quant-core/scripts/money_flow.py`（buy_sell_pressure / liquidity_check）
 
 **失效条件**：数据延迟 > 1 秒 → 只做日频执行参考，不做盘中判断。
 

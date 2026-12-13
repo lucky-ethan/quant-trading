@@ -80,6 +80,10 @@ def _run(args: list[str], cli: str = "longbridge", timeout: int = 30):
 # ================================================================
 # 一、盘口微结构（原 microstructure）
 # ================================================================
+# ⚠️ 以下 4 个函数（depth_walls / order_imbalance / spoof_filter / iceberg_check）
+# 需要 Level 2 逐笔与挂单数据。美股 L2 需额外订阅，当前**未启用**，
+# 仅保留以备扩展。不要误以为它们在现有数据下可用。
+# 现有可用的盘口替代：buy_sell_pressure（K 线位置代理）、liquidity_check。
 
 def depth_walls(snapshot: dict, k: float = 5.0) -> dict:
     """识别显著厚于邻近档位的挂单墙。

@@ -19,7 +19,7 @@ _bootstrap.ensure_paths("workflow", _SKILL)
 
 import gates
 import indicators as ind
-from data_adapter import completed_bars
+from data_adapter import completed_bars, kline_integrity
 from strategies import trend
 
 PASS, FAIL = 0, 0
@@ -446,6 +446,123 @@ check("广度共振阈值 70%", _th.BREADTH_STRONG == 0.70)
 # 不存在的主题应返回 error 而非抛异常
 _bad = _th.theme_stats("__nope__")
 check("不存在的主题返回 error", "error" in _bad)
+
+print("== 数据完整性检测（kline_integrity） ==")
+_kdf = make_df([1, 2, 3, 4, 5])
+_idx = pd.date_range("2026-01-01", periods=5, freq="D")
+_kdf.index = _idx
+
+# 截断：行数达到请求上限，但首日晚于请求起始日
+_r = kline_integrity(_kdf, requested_count=5, requested_start="2025-12-01")
+check("截断场景被识别", _r["truncated"] is True)
+check("截断时 ok=False", _r["ok"] is False)
+check("截断给出原因", any("截断" in x for x in _r["issues"]))
+
+# 正常：首日与请求起始日一致
+_r2 = kline_integrity(_kdf, requested_count=5, requested_start="2026-01-01")
+check("首日匹配不算截断", _r2["truncated"] is False)
+check("正常数据 ok=True", _r2["ok"] is True)
+
+# 未打满上限，即使首日晚也不判截断（可能是次新股）
+_r3 = kline_integrity(_kdf, requested_count=300, requested_start="2020-01-01")
+check("未打满上限不误判截断", _r3["truncated"] is False)
+
+# 空数据
+_r4 = kline_integrity(pd.DataFrame(), requested_count=5)
+check("空 K 线 ok=False", _r4["ok"] is False)
+
+# 空值 / 非正价格
+_bad = make_df([1, 2, 3])
+_bad.index = pd.date_range("2026-01-01", periods=3, freq="D")
+_bad.loc[_bad.index[1], "close"] = float("nan")
+_r5 = kline_integrity(_bad, requested_count=3)
+check("空值被检出", any("空值" in x for x in _r5["issues"]))
+check("含空值时 ok=False", _r5["ok"] is False)
+
+
+print("== 资金面（money_flow） ==")
+import money_flow as _mf
+
+# 买卖压力：构造收盘恒在区间高位的序列，pressure 应接近 1
+_high = pd.DataFrame({
+    "high": [10.0] * 20, "low": [9.0] * 20,
+    "close": [9.98] * 20, "volume": [1000] * 20,
+})
+_p = _mf.buy_sell_pressure(_high)
+check("收盘贴近高点 → pressure 接近 1", _p["pressure"] > 0.9)
+check("buy_sell_pressure 不再返回 bias（策略归模型）", "bias" not in _p)
+
+_low = pd.DataFrame({
+    "high": [10.0] * 20, "low": [9.0] * 20,
+    "close": [9.02] * 20, "volume": [1000] * 20,
+})
+check("收盘贴近低点 → pressure 接近 0", _mf.buy_sell_pressure(_low)["pressure"] < 0.1)
+
+# 流动性门槛
+_fat = pd.DataFrame({"close": [100] * 20, "volume": [1e7] * 20})
+check("成交额充足 → pass", _mf.liquidity_check(_fat)["pass"] is True)
+_thin = pd.DataFrame({"close": [1] * 20, "volume": [1000] * 20})
+check("成交额不足 → 不通过", _mf.liquidity_check(_thin)["pass"] is False)
+
+# 冰山检测：只给事实，不给交易动作
+_ib = _mf.iceberg_check(traded_at_price=1000, displayed=50, ratio=10)
+check("冰山比例计算正确", _ib["ratio"] == 20.0)
+check("冰山不返回交易动作（策略归模型）", "action" not in _ib)
+
+# REFERENCE 只讲口径，不含阈值判断
+_ref_text = " ".join(_mf.REFERENCE.values())
+check("REFERENCE 不含「过热/偏多」等策略词",
+      not any(w in _ref_text for w in ("过热", "偏多", "偏空", "过冷")))
+
+
+print("== 报告校验（validate_report） ==")
+import validate_report as _vr
+
+_good = """# X
+
+## 结论
+不能买。趋势向下且资金持续流出。
+
+## 看多
+1. 营收同比 +103%，数据中心 +110%
+2. PE 13.7 倍处历史低位
+3. RSI 32.6 接近超卖
+
+## 看空
+1. 60 日 -41.8%，ADX 44.3 强下跌
+2. 表外承诺 6680 亿，单季增 1375 亿
+3. 租赁价月跌 13.5%
+
+## 裁决
+空方占优。看多是估值理由，看空是趋势证据。
+
+## 风险点
+1. 跌破 124.30 后看 107.39，空间 15.8%
+2. 反弹需涨 14.1% 才触及 MA20
+
+## 证伪条件
+连续 3 日收盘站上 127.53 且净流入超 20 亿，则失效。
+
+## 判断有效期
+3 个交易日（至 2026-12-16 收盘），超期需重新评估。
+"""
+_rg = _vr.validate(_good)
+check("完整报告通过校验", _rg["passed"] is True)
+check("完整报告满分", _rg["score"] == 100)
+
+_bad1 = _good.replace("## 看空", "## 空方观点")
+check("章节名不匹配则失败", _vr.validate(_bad1)["passed"] is False)
+
+_bad2 = _good.replace("不能买。趋势向下且资金持续流出。", "综合来看需要关注，谨慎为主。")
+check("骑墙结论被拒", _vr.validate(_bad2)["passed"] is False)
+
+_bad3 = _good.replace("1. 跌破 124.30 后看 107.39，空间 15.8%\n2. 反弹需涨 14.1% 才触及 MA20",
+                      "1. 主力资金流出，需警惕抛压")
+check("风险点无数字被拒", _vr.validate(_bad3)["passed"] is False)
+
+_bad4 = _good.replace("1. 营收同比 +103%，数据中心 +110%\n2. PE 13.7 倍处历史低位\n3. RSI 32.6 接近超卖",
+                      "1. 基本面良好\n2. 估值合理\n3. 技术面超卖")
+check("看多无数据被拒", _vr.validate(_bad4)["passed"] is False)
 
 print(f"\n结果：{PASS} 通过 / {FAIL} 失败")
 sys.exit(1 if FAIL else 0)
