@@ -120,7 +120,7 @@ def market_context(provider, market: str = "US", cross_check: bool = True) -> di
 
 def analyze_symbol(provider, symbol: str, mkt: dict, deep: bool = False,
                    event: dict | None = None, valuation: bool = False,
-                   opt: bool = True, flow: bool = True,
+                   opt: bool = False, flow: bool = True,
                    temp_ctx: dict | None = None) -> dict:
     try:
         df = completed_bars(provider.kline(symbol, "day", 300))
@@ -219,7 +219,7 @@ def analyze_symbol(provider, symbol: str, mkt: dict, deep: bool = False,
             out["action"] = "⚑事件降级：" + (note[:70] if note else "见事件清单")
             out["reason"] = (out.get("reason", "") + "｜事件：" + note)[:160]
 
-    # 期权与资金流：只取事实数据，判断交给模型（见 references/signal-interpretation.md）
+    # 期权与资金流：只取事实数据，判断交给模型（见 references/analysis-framework.md）
     if opt:
         try:
             import options as opt_mod
@@ -365,8 +365,8 @@ def main():
                     help="跳过事件/消息面检查（更快）")
     ap.add_argument("--valuation", action="store_true",
                     help="附加同业估值分位（多一次请求）")
-    ap.add_argument("--no-options", action="store_true", dest="no_options",
-                    help="跳过期权情绪（PCR）")
+    ap.add_argument("--options", action="store_true", dest="with_options",
+                    help="附加期权数据（PCR）；无 OPRA 权限时信息量有限，默认关闭")
     ap.add_argument("--no-smart-money", action="store_true", dest="no_sm",
                     help="跳过资金流与情绪温度")
     args = ap.parse_args()
@@ -422,7 +422,7 @@ def main():
         print(f"  · {s}", flush=True)
         rows.append(analyze_symbol(p, s, mkt, deep=args.deep,
                                    event=evs.get(s), valuation=args.valuation,
-                                   opt=not args.no_options,
+                                   opt=args.with_options,
                                    flow=not args.no_sm))
 
     df = pd.DataFrame(rows)
@@ -466,7 +466,7 @@ def main():
     print("\n" + df.to_string(index=False))
 
     if _opt_rows:
-        print("\n[期权] 事实数据（如何解读见 references/signal-interpretation.md）")
+        print("\n[期权] 事实数据（如何解读见 references/analysis-framework.md）")
         for sym, pcr, cv, pv, dens, exp in _opt_rows:
             seg = [f"PCR {pcr:.2f}" if pcr is not None else "PCR n/a"]
             if cv is not None and pv is not None:

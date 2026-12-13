@@ -12,7 +12,7 @@
     - 日内趋势（前半段 vs 后半段）
     - 市场情绪温度及其历史（0-100，含估值分与情绪分）
 
-解读框架见 references/signal-interpretation.md。
+解读框架见 references/analysis-framework.md。
 
 数据口径
 --------

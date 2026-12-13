@@ -389,7 +389,7 @@ quant-workflow/    编排·模板
 
 ### 新增技能
 
-见 `quant-workflow/references/split-architecture.md`。
+见根目录 README 的「架构」章节。
 
 ---
 

@@ -9,7 +9,7 @@
 本模块输出的是**事实 + 参照系**：
     {"pcr": 0.641, "reference": "1.0 为均衡，>1.3 恐慌，<0.5 贪婪"}
 
-怎么解读由调用方（模型）决定，见 references/signal-interpretation.md。
+怎么解读由调用方（模型）决定，见 references/analysis-framework.md。
 
 数据能力（当前 Longbridge 权限）
 --------------------------------

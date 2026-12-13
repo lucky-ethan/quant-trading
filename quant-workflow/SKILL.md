@@ -66,7 +66,7 @@ d = options.fetch("NVDA.US")     # ✅ 只返回事实 + 参照系
 #  "reference": "1.0 为均衡，>1.3 恐慌，<0.5 贪婪"}
 ```
 
-模型拿到事实后，按 `references/signal-interpretation.md` 的框架结合上下文推理。
+模型拿到事实后，按 `references/analysis-framework.md` 的框架结合上下文推理。
 
 **这样做的收益**：模型能力升级时，判断力自动提升，不用改代码。
 
@@ -86,22 +86,21 @@ d = options.fetch("NVDA.US")     # ✅ 只返回事实 + 参照系
 ### 各模块用法
 
 ```bash
-# 期权事实数据（PCR、行权价分布）
+# 期权事实数据（可选，scan 需 --options）
 python3 -c "import options;print(options.fetch('NVDA.US',spot=127.5))"
 
 # 资金流 + 情绪温度事实数据
 python3 -c "import smart_money;print(smart_money.fetch('NVDA.US'))"
 
-# 消息衰减系数
-python3 decay.py 2026-12-11T21:00:00Z --kind earnings
-python3 decay.py --demo
+# 消息衰减系数（已并入 events）
+python3 -c "import events;print(events.effective_weight('2026-12-11T21:00:00Z'))"
 ```
 
 ### 数据能力边界
 
 | 数据 | 状态 |
 |---|---|
-| 期权 PCR、行权价列表 | ✅ 可用 |
+| 期权 PCR、行权价列表 | ✅ 可用（默认不取，`--options` 开启） |
 | 期权 IV / OI / MaxPain / Wall | ❌ 需 OPRA 权限，模块预留 `_has_opra()` |
 | 资金流（分钟级累计→日净额） | ✅ 可用 |
 | 市场情绪温度（含估值/情绪分） | ✅ 可用 |
@@ -110,10 +109,10 @@ python3 decay.py --demo
 
 | 场景 | 文档 |
 |---|---|
-| 怎么解读期权/资金流/情绪 | `references/signal-interpretation.md` |
-| 政策与重大事件分析 | `references/policy-dialectics.md`（矛盾分析法） |
+| 分析框架（矛盾分析 + 信号解读 + 输出模板） | `references/analysis-framework.md` |
+| 工作流 SOP（组合层 + 技术层六步） | `references/workflow-sop.md` |
 
-## 五段式流程## 五段式流程
+## 五段式流程
 
 ```
 ① 选股 → ② 评估 → ③ 定仓位 → ④ 风控 → ⑤ 复盘
