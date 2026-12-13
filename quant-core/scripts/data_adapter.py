@@ -260,6 +260,107 @@ class TushareProvider(DataProvider):
 
 # ---------------------------------------------------------------- 工具
 
+def _as_date(v):
+    """把 date / datetime / str 统一成 date；失败返回 None"""
+    from datetime import date as _d, datetime as _dt
+    if v is None:
+        return None
+    if isinstance(v, _dt):
+        return v.date()
+    if isinstance(v, _d):
+        return v
+    s = str(v).strip()
+    if not s:
+        return None
+    for fmt in ("%Y-%m-%d", "%Y/%m/%d", "%Y%m%d"):
+        try:
+            return _dt.strptime(s[:10], fmt).date()
+        except ValueError:
+            continue
+    return None
+
+
+def kline_integrity(df: pd.DataFrame, requested_count: int | None = None,
+                    requested_start=None) -> dict:
+    """K 线完整性检查——检测"返回 200 但数据被截断"的静默错误。
+
+    为什么需要：API 返回非空、状态正常，但行数被打满上限且首根日期晚于
+    请求起始日，说明数据被截断了。用截断数据算 ADX/MA，结果全错且不自知。
+
+    判定逻辑（借鉴 daily_stock_analysis）：
+        行数 == 请求上限 且 首根日期 > 请求起始日  → 疑似截断
+
+    返回
+    ----
+    {
+      "ok": bool,              # 数据是否可信
+      "actual": 实际根数,
+      "requested": 请求根数,
+      "first_date": 首根日期,
+      "last_date": 末根日期,
+      "issues": [问题描述...],
+      "truncated": bool,       # 是否疑似截断
+    }
+    """
+    out = {
+        "ok": True,
+        "actual": None,
+        "requested": requested_count,
+        "first_date": None,
+        "last_date": None,
+        "issues": [],
+        "truncated": False,
+    }
+
+    if df is None or len(df) == 0:
+        out.update({"ok": False, "actual": 0,
+                    "issues": ["K 线为空"]})
+        return out
+
+    n = len(df)
+    out["actual"] = n
+
+    try:
+        first = df.index[0]
+        last = df.index[-1]
+        first_date = first.date() if hasattr(first, "date") else first
+        last_date = last.date() if hasattr(last, "date") else last
+        out["first_date"] = str(first_date)
+        out["last_date"] = str(last_date)
+    except Exception:
+        first_date = None
+
+    # 1) 空值/零价检查
+    try:
+        if df["close"].isna().any():
+            out["issues"].append(f"收盘价含 {int(df['close'].isna().sum())} 个空值")
+        if (df["close"] <= 0).any():
+            out["issues"].append(f"存在 {int((df['close'] <= 0).sum())} 个非正价格")
+    except (KeyError, AttributeError):
+        pass
+
+    # 2) 截断检测：打满上限 + 首日偏晚
+    if requested_count and first_date is not None and requested_start is not None:
+        try:
+            req_date = _as_date(requested_start)
+            if req_date is not None and n >= requested_count and first_date > req_date:
+                out["truncated"] = True
+                out["issues"].append(
+                    f"疑似截断：请求 {requested_count} 根，实际 {n} 根"
+                    f"（已打满上限），但首根为 {first_date}，晚于期望 {req_date}")
+        except Exception:
+            pass
+
+    # 3) 根数明显不足（对比策略所需最小长度）
+    if requested_count and n < requested_count * 0.5:
+        out["issues"].append(
+            f"根数偏少：请求 {requested_count}，实际 {n}（可能是次新股或数据源缺失）")
+
+    out["ok"] = (not out["truncated"]) and not any(
+        "空值" in i or "非正价格" in i for i in out["issues"])
+    return out
+
+
 def completed_bars(df: pd.DataFrame, close_hour: int = 16,
                    tz: str = "America/New_York") -> pd.DataFrame:
     """丢掉"正在形成中"的最后一根 K 线，避免未来函数。

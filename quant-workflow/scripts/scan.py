@@ -27,7 +27,7 @@ import pandas as pd
 import indicators as ind
 import regime as rg
 import events as ev_mod
-from data_adapter import DataError, completed_bars, get_provider
+from data_adapter import kline_integrity, DataError, completed_bars, get_provider
 from strategies import chan, grid, microstructure, momentum, trend
 
 BASE = Path(__file__).resolve().parent.parent
@@ -130,6 +130,8 @@ def analyze_symbol(provider, symbol: str, mkt: dict, deep: bool = False,
     if len(df) < 60:
         return {"symbol": symbol, "error": "K线不足"}
 
+    # 数据完整性检查：截断/空值/异常价 → 决定是否可用于指标计算
+    integ = kline_integrity(df, requested_count=300)
     liq = microstructure.liquidity_check(df)
     e = ind.enrich(df)
     last = e.iloc[-1]
@@ -147,7 +149,10 @@ def analyze_symbol(provider, symbol: str, mkt: dict, deep: bool = False,
         "atr": round(float(last["atr"]), 2) if pd.notna(last["atr"]) else None,
         "liquidity": "OK" if liq["pass"] else "LOW",
         "pressure": microstructure.buy_sell_pressure(df)["bias"],
+        "data_ok": integ["ok"],
     }
+    if not integ["ok"]:
+        out["data_issues"] = "；".join(integ["issues"])[:100]
 
     regime = mkt["regime"]
 
@@ -436,6 +441,10 @@ def main():
                  for _, r in df.iterrows() if r.get("valuation_note")] if _val_cols else []
     if _val_cols:
         df = df.drop(columns=_val_cols)
+
+    if "data_ok" in df.columns:
+        df["数据"] = df["data_ok"].map(lambda x: "" if x else "⚠️可疑")
+        df = df.drop(columns=[c for c in ("data_ok", "data_issues") if c in df.columns])
 
     if "event_block_new" in df.columns:
         df["事件"] = df["event_block_new"].map(lambda x: "🚫拦截" if x else "")

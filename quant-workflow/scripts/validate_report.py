@@ -1,0 +1,202 @@
+#!/usr/bin/env python3
+"""分析报告结构与质量校验
+
+解决的问题：LLM 输出的分析经常"看起来完整但缺关键环节"——
+没写反方观点、风险点是形容词、没有证伪条件。
+
+本脚本按固定结构逐项检查，不合格就报出来。
+
+用法：
+    python3 validate_report.py report.md
+    python3 validate_report.py report.md --json
+
+被校验的结构见 references/output-template.md。
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import sys
+from pathlib import Path
+
+# 必填章节（顺序不强制，但必须出现）
+REQUIRED_SECTIONS = {
+    "结论": "一句话核心判断",
+    "看多": "多方论证（至少 3 条，每条带数据）",
+    "看空": "空方论证（至少 3 条，每条带数据）",
+    "裁决": "哪方占优，为什么",
+    "风险点": "至少 1 条，每条必须含具体数字",
+    "证伪条件": "什么信号出现时判断失效",
+}
+
+MIN_BULLET = 3          # 多空各至少几条
+MIN_RISK = 1
+
+
+def _split_sections(text: str) -> dict[str, str]:
+    """按 ## 标题切分章节，返回 {标题: 内容}"""
+    out: dict[str, str] = {}
+    cur = None
+    buf: list[str] = []
+    for line in text.split("\n"):
+        m = re.match(r'^#{2,3}\s*(.+?)\s*$', line)
+        if m:
+            if cur is not None:
+                out[cur] = "\n".join(buf).strip()
+            cur = m.group(1)
+            buf = []
+        else:
+            if cur is not None:
+                buf.append(line)
+    if cur is not None:
+        out[cur] = "\n".join(buf).strip()
+    return out
+
+
+def _count_bullets(block: str) -> int:
+    """数列表项（- / * / 1. 开头）"""
+    n = 0
+    for line in block.split("\n"):
+        if re.match(r'^\s*(?:[-*+]|\d+\.)\s+\S', line):
+            n += 1
+    return n
+
+
+def _has_number(block: str) -> bool:
+    """是否含具体数字（排除纯序号）"""
+    # 去掉列表序号后找数字
+    body = re.sub(r'^\s*(?:[-*+]|\d+\.)\s+', '', block, flags=re.M)
+    return bool(re.search(r'\d+(?:\.\d+)?', body))
+
+
+def _first_line(block: str) -> str:
+    for line in block.split("\n"):
+        t = line.strip()
+        if t:
+            return t
+    return ""
+
+
+def validate(text: str) -> dict:
+    secs = _split_sections(text)
+    checks = []
+
+    def add(name: str, passed: bool, detail: str, weight: int = 1):
+        checks.append({"item": name, "passed": passed,
+                       "detail": detail, "weight": weight})
+
+    # 1) 必填章节
+    for name, desc in REQUIRED_SECTIONS.items():
+        hit = any(name in k for k in secs)
+        add(f"章节「{name}」", hit, desc if hit else f"缺失：{desc}")
+
+    # 2) 多空论证条数
+    for name in ("看多", "看空"):
+        key = next((k for k in secs if name in k), None)
+        if key:
+            n = _count_bullets(secs[key])
+            add(f"{name}论证条数", n >= MIN_BULLET, f"实测 {n} 条（要求 ≥{MIN_BULLET}）")
+        else:
+            add(f"{name}论证条数", False, "章节缺失")
+
+    # 3) 多空论证是否带数据（抽第一条看）
+    for name in ("看多", "看空"):
+        key = next((k for k in secs if name in k), None)
+        if key:
+            has_num = _has_number(secs[key])
+            add(f"{name}论证含数据", has_num,
+                "含数字" if has_num else "全是定性描述，缺具体数字")
+
+    # 4) 裁决非空且有理由
+    key = next((k for k in secs if "裁决" in k), None)
+    if key:
+        body = secs[key].strip()
+        add("裁决有实质内容", len(body) >= 20, f"{len(body)} 字")
+    else:
+        add("裁决有实质内容", False, "章节缺失")
+
+    # 5) 风险点带数字
+    key = next((k for k in secs if "风险点" in k), None)
+    if key:
+        block = secs[key]
+        n = _count_bullets(block)
+        add("风险点数量", n >= MIN_RISK, f"{n} 条（要求 ≥{MIN_RISK}）")
+        add("风险点含具体数字", _has_number(block),
+            "含数字" if _has_number(block) else "只有形容词，无可验证数据")
+    else:
+        add("风险点数量", False, "章节缺失")
+
+    # 6) 证伪条件非空
+    key = next((k for k in secs if "证伪条件" in k), None)
+    if key:
+        body = secs[key].strip()
+        add("证伪条件可检验", len(body) >= 10 and _has_number(body),
+            f"{len(body)} 字，{'含数字' if _has_number(body) else '缺量化阈值'}")
+    else:
+        add("证伪条件可检验", False, "章节缺失")
+
+    # 7) 明确的单方向结论（防止"综合来看需关注"式骑墙）
+    key = next((k for k in secs if "结论" in k), None)
+    if key:
+        body = _first_line(secs[key])
+        vague = any(w in body for w in ("需关注", "谨慎", "视情况", "综合来看", "有待观察"))
+        decisive = bool(re.search(r'(能|不能|该|不该|买|卖|持有|空仓|禁止|可以)', body))
+        add("结论明确（非骑墙）", decisive and not vague,
+            f"「{body[:40]}」" if body else "结论为空")
+    else:
+        add("结论明确（非骑墙）", False, "章节缺失")
+
+    total_w = sum(c["weight"] for c in checks)
+    passed_w = sum(c["weight"] for c in checks if c["passed"])
+    score = round(passed_w / total_w * 100) if total_w else 0
+    failed = [c for c in checks if not c["passed"]]
+
+    return {
+        "passed": len(failed) == 0,
+        "score": score,
+        "total": len(checks),
+        "failed": len(failed),
+        "checks": checks,
+        "suggestions": [f"补：{c['item']}（{c['detail']}）" for c in failed],
+    }
+
+
+def format_report(r: dict) -> str:
+    lines = []
+    status = "✅ 通过" if r["passed"] else "❌ 不合格"
+    lines.append(f"{status}  得分 {r['score']}/100  （{r['total'] - r['failed']}/{r['total']} 项）")
+    lines.append("")
+    for c in r["checks"]:
+        mark = "✅" if c["passed"] else "❌"
+        lines.append(f"  {mark} {c['item']:<18} {c['detail']}")
+    if r["suggestions"]:
+        lines.append("")
+        lines.append("需要补充：")
+        for s in r["suggestions"]:
+            lines.append(f"  · {s}")
+    return "\n".join(lines)
+
+
+def main():
+    ap = argparse.ArgumentParser(description="分析报告结构与质量校验")
+    ap.add_argument("report", help="报告文件路径（Markdown）")
+    ap.add_argument("--json", action="store_true", help="输出 JSON")
+    a = ap.parse_args()
+
+    p = Path(a.report)
+    if not p.exists():
+        print(f"文件不存在：{p}", file=sys.stderr)
+        return 2
+
+    r = validate(p.read_text(encoding="utf-8"))
+    if a.json:
+        print(json.dumps(r, ensure_ascii=False, indent=2))
+    else:
+        print(format_report(r))
+    return 0 if r["passed"] else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
