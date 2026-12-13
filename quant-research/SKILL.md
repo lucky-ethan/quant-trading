@@ -107,7 +107,8 @@ kline 单次上限约 900 根（≈3.5 年），超出报 301607。
 
 ## 详细文档
 
-`references/backtest-methodology.md`
+回测方法论见 `quant-workflow/references/workflow-sop.md` 的「技术层六步 SOP」与
+`quant-history/references/analogy-method.md` 的五个统计陷阱
 
 ## 依赖
 

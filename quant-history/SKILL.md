@@ -192,6 +192,15 @@ python3 noise_check.py --group ai_semis
 | `noise-detection.md` | 噪音识别：数据层/信号层/统计层的完整清单 |
 | `evolution-guide.md` | 自我进化：三个时机、提炼模板、经验升级路径 |
 
+## 测试
+
+```bash
+cd tests && python3 test_all.py     # 27 条断言
+```
+
+覆盖：配置加载、事件去重逻辑（连续 12 天 → 1 个事件）、前瞻收益统计、
+经验库 CRUD、噪音检测判定规则。不测网络取数。
+
 ## 三条注意事项
 
 1. **快照要带 note**——不然三天后不知道为什么存

@@ -59,7 +59,7 @@ python3 verify.py --symbol NVDA.US
 
 ## 详细文档
 
-`references/data-sources.md` · `references/market-rules.md`
+`references/multi-market.md`（多市场数据与规则） · `references/us-market-rules.md`（美股交易规则） · `references/input-guardrails.md`（输入校验）
 
 ## 依赖
 

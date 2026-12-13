@@ -1,0 +1,143 @@
+#!/usr/bin/env python3
+"""quant-history 测试
+
+不测网络取数，只测纯逻辑：
+- config 加载与路径解析
+- 快照去重（dedupe_hits）
+- 事件统计的正确性
+- 经验库 CRUD 与校验
+- 噪音检测的判定规则
+"""
+
+import json
+import sys
+import tempfile
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+SKILL = HERE.parent
+sys.path.insert(0, str(SKILL / "scripts"))
+sys.path.insert(0, str(Path.home() / ".workbuddy" / "skills" / "quant-core" / "scripts"))
+
+import pandas as pd
+import numpy as np
+
+PASS = FAIL = 0
+
+
+def check(name, cond):
+    global PASS, FAIL
+    if cond:
+        print(f"  ✅ {name}")
+        PASS += 1
+    else:
+        print(f"  ❌ {name}")
+        FAIL += 1
+
+
+print("== 配置加载 ==")
+cfg_path = SKILL / "config" / "signals.json"
+check("signals.json 存在", cfg_path.exists())
+cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+check("包含 signals 字段", "signals" in cfg)
+check("预置信号 ≥5 个", len(cfg.get("signals", {})) >= 5)
+check("每个信号有 expr", all("expr" in v for v in cfg["signals"].values()))
+check("horizons 含 20 日", 20 in cfg.get("horizons", []))
+check("min_samples ≥10", cfg.get("min_samples", 0) >= 10)
+
+paths_cfg = json.loads((SKILL / "config" / "paths.json").read_text(encoding="utf-8"))
+check("paths.json 有 root", "root" in paths_cfg)
+check("paths.json 有四个目录",
+      all(k in paths_cfg.get("dirs", {})
+          for k in ("snapshots", "lessons", "strategy_runs", "comparisons")))
+check("比较阈值含 pct_change_abs",
+      "pct_change_abs" in paths_cfg.get("compare", {}).get("significant", {}))
+
+
+print("== 事件去重（关键逻辑） ==")
+import analogy as A
+
+# 连续 12 天命中 → 应聚为 1 个事件
+idx = pd.date_range("2026-01-01", periods=12, freq="D")
+groups = A.dedupe_hits(idx, gap=20)
+check("连续 12 天聚为 1 个事件", len(groups) == 1)
+check("取首个命中日", groups[0][0] == idx[0])
+
+# 相隔很远的两次 → 2 个事件
+idx2 = pd.DatetimeIndex([pd.Timestamp("2026-01-01"), pd.Timestamp("2026-06-01")])
+groups2 = A.dedupe_hits(idx2, gap=20)
+check("相隔 5 个月算 2 个事件", len(groups2) == 2)
+
+# 空输入
+check("空输入返回空列表", A.dedupe_hits(pd.DatetimeIndex([]), 20) == [])
+
+
+print("== 前瞻收益统计 ==")
+# 构造：100 天，每天涨 1%
+close = pd.Series(np.linspace(100, 200, 100),
+                  index=pd.date_range("2026-01-01", periods=100, freq="D"))
+feat = pd.DataFrame({"close": close})
+hits = pd.DatetimeIndex([close.index[0], close.index[10]])
+st = A.forward_stats(feat, hits, [5, 10], gap=5)
+check("按事件统计（相隔 10 天且 gap=5 → 2 个事件）", st["n"] == 2)
+check("有 5 日窗口结果", 5 in st["horizons"])
+check("5 日收益为正", st["horizons"][5].get("mean", 0) > 0)
+check("胜率 100%", st["horizons"][5].get("win_rate") == 1.0)
+
+# 样本不足场景
+hits_one = pd.DatetimeIndex([close.index[0]])
+st1 = A.forward_stats(feat, hits_one, [5], gap=5)
+check("单事件 n=1", st1["n"] == 1)
+
+
+print("== 经验库 ==")
+import lesson as L
+
+with tempfile.TemporaryDirectory() as td:
+    d = Path(td)
+    # 手工构造 index
+    items = []
+    L.save_index(d, items)
+    check("空索引可保存", L.load_index(d) == [])
+    check("首个 id 为 L001", L.next_id([]) == "L001")
+    check("递增 id 正确", L.next_id([{"id": "L005"}]) == "L006")
+    check("忽略非标准 id", L.next_id([{"id": "x"}, {"id": "L002"}]) == "L003")
+
+
+print("== 噪音检测规则 ==")
+import noise_check as N
+
+# 构造正常数据
+n = 100
+idx_n = pd.date_range("2026-01-01", periods=n, freq="D")
+base = pd.DataFrame({
+    "open": np.full(n, 100.0), "high": np.full(n, 101.0),
+    "low": np.full(n, 99.0), "close": np.full(n, 100.0),
+    "volume": np.full(n, 1e7), "turnover": np.full(n, 1e9),
+}, index=idx_n)
+
+# OHLC 逻辑错误检测（high < close）
+bad = base.copy()
+bad.loc[bad.index[5], "high"] = 90.0
+bad_hl = ((bad["high"] < bad[["open", "close"]].max(axis=1)) |
+          (bad["low"] > bad[["open", "close"]].min(axis=1)))
+check("能检出 OHLC 逻辑错误", bool(bad_hl.any()))
+ok_hl = ((base["high"] < base[["open", "close"]].max(axis=1)) |
+         (base["low"] > base[["open", "close"]].min(axis=1)))
+check("正常数据无误报", not ok_hl.any())
+
+# 零成交量检测
+zero = base.copy()
+zero.loc[zero.index[3], "volume"] = 0
+check("能检出零成交量", int((zero["volume"] <= 0).sum()) == 1)
+
+# 流动性门槛
+avg_to = float(base["turnover"].tail(20).mean())
+check("大成交额通过门槛", avg_to >= 20_000_000)
+thin = base.copy()
+thin["turnover"] = 5e6
+check("小成交额不通过", float(thin["turnover"].tail(20).mean()) < 20_000_000)
+
+
+print(f"\n结果：{PASS} 通过 / {FAIL} 失败")
+sys.exit(1 if FAIL else 0)

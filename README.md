@@ -4,7 +4,7 @@
 
 不是"AI 选股神器"。这个项目最想做的事，是帮你**避免犯大错**，而不是承诺收益。
 
-[![Tests](https://img.shields.io/badge/tests-192%20passed-brightgreen)]()
+[![Tests](https://img.shields.io/badge/tests-219%20passed-brightgreen)]()
 [![Python](https://img.shields.io/badge/python-3.10%2B-blue)]()
 [![License](https://img.shields.io/badge/license-MIT-green)]()
 
@@ -28,6 +28,7 @@
 - [核心亮点](#核心亮点)
 - [诚实的地方](#诚实的地方)
 - [图的编辑](#图的编辑)
+- [三条硬规则](#三条硬规则)
 - [自定义](#自定义)
 - [免责声明](#免责声明)
 
@@ -396,7 +397,7 @@ python3 quant-workflow/scripts/doctor.py
 
 ```bash
 # 测试
-cd quant-workflow/tests && python3 test_all.py     # 192 条断言
+cd quant-workflow/tests && python3 test_all.py     # 219 条断言（5 个 skill + history 27 条）
 
 # 个股扫描
 cd ../scripts && python3 scan.py --symbols NVDA.US --market US
