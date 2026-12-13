@@ -45,43 +45,91 @@ DISCLAIMER = (
 )
 
 
-def _build_sections(rows: list[dict], mom: dict | None) -> dict:
-    """构建各段落文本，供模板与内置格式共用。"""
+def _build_sections(rows: list[dict], mom: dict | None,
+                    skip_audit: bool = False) -> dict:
+    """构建各段落文本，供模板与内置格式共用。
+
+    三块重活（数据审计 / 拥挤度 / 主题热度）互不依赖，并行执行。
+    这三块各自都要重新取数，且请求周期与主循环不一致导致缓存不命中，
+    串行时会额外消耗 300 秒以上——这是日报慢的主因。
+    """
     extra: dict = {}
+    if skip_audit:
+        return extra
 
-    # 数据可信度
-    try:
-        import verify
-        bad = []
-        for r in rows[:6]:
-            sym = r.get("symbol")
-            if not sym:
-                continue
-            a = verify.audit(sym, days=250)
-            if a.get("trust") in ("存疑", "不可信"):
-                cnt = a.get("issue_count", {})
-                bad.append(f"- **{sym}** {a['trust']}"
-                           f"（高危 {cnt.get('high',0)}/中危 {cnt.get('medium',0)}）：{a['advice']}")
-        extra["trust_issues"] = bad
-    except Exception as e:
-        extra["trust_issues"] = [f"（审计失败：{type(e).__name__}）"]
+    from concurrent.futures import ThreadPoolExecutor
 
-    # 拥挤度
-    try:
-        import crowding
-        conc = []
-        for r in rows[:6]:
-            sym = r.get("symbol")
-            if not sym:
-                continue
-            c = crowding.assess(sym)
-            if c["crash_risk"] in ("高", "中"):
-                conc.append(f"- **{sym}** 风险 {c['crash_risk']}：{c['advice']}")
-        extra["crowding"] = conc
-    except Exception as e:
-        extra["crowding"] = [f"（计算失败：{type(e).__name__}）"]
+    def _trust():
+        try:
+            import verify
+            out = []
+            for r in rows[:6]:
+                sym = r.get("symbol")
+                if not sym:
+                    continue
+                a = verify.audit(sym, days=250)
+                if a.get("trust") in ("存疑", "不可信"):
+                    cnt = a.get("issue_count", {})
+                    out.append(f"- **{sym}** {a['trust']}"
+                               f"（高危 {cnt.get('high',0)}/中危 {cnt.get('medium',0)}）：{a['advice']}")
+            return out
+        except Exception as e:
+            return [f"（审计失败：{type(e).__name__}）"]
 
-    # 事件
+    def _crowding():
+        try:
+            import crowding
+            out = []
+            for r in rows[:6]:
+                sym = r.get("symbol")
+                if not sym:
+                    continue
+                c = crowding.assess(sym)
+                if c["crash_risk"] in ("高", "中"):
+                    out.append(f"- **{sym}** 风险 {c['crash_risk']}：{c['advice']}")
+            return out
+        except Exception as e:
+            return [f"（计算失败：{type(e).__name__}）"]
+
+    def _themes():
+        try:
+            import theme as _theme
+            allt = _theme.all_themes(days=20)
+            lines_t = []
+            for t in allt.get("themes", [])[:5]:
+                corr = t["avg_corr"] if t["avg_corr"] is not None else "—"
+                lines_t.append(
+                    f"| {t['name']} | {t['median_ret_20d']:+.2f}% | {t['breadth_pct']:.0f}% | "
+                    f"{corr} | {t['state']} | {t['crowding']} |")
+            if lines_t:
+                return ("| 主题 | 20日中位 | 广度 | 相关性 | 状态 | 拥挤 |\n"
+                        "|---|---|---|---|---|---|\n" + "\n".join(lines_t)
+                        + "\n\n> 主题分组手工维护、无法回测；只测热度，不预测热点。")
+            return None
+        except Exception as e:
+            print(f"[theme] 计算失败: {type(e).__name__}: {e}", file=sys.stderr)
+            return None
+
+    with ThreadPoolExecutor(max_workers=3) as ex:
+        f_trust = ex.submit(_trust)
+        f_crowd = ex.submit(_crowding)
+        f_theme = ex.submit(_themes)
+        try:
+            extra["trust_issues"] = f_trust.result()
+        except Exception:
+            extra["trust_issues"] = []
+        try:
+            extra["crowding"] = f_crowd.result()
+        except Exception:
+            extra["crowding"] = []
+        try:
+            th = f_theme.result()
+            if th:
+                extra["themes"] = th
+        except Exception:
+            pass
+
+    # 事件（纯本地，无取数）
     try:
         flagged = [r for r in rows if r.get("event_reasons")]
         ev = []
@@ -94,26 +142,6 @@ def _build_sections(rows: list[dict], mom: dict | None) -> dict:
     except Exception:
         extra["events"] = []
 
-    # 主题热度（与行业排名互补：行业粒度太细，主题捕捉共振）
-    try:
-        import theme as _theme
-        allt = _theme.all_themes(days=20)
-        lines_t = []
-        for t in allt.get("themes", [])[:5]:
-            corr = t["avg_corr"] if t["avg_corr"] is not None else "—"
-            lines_t.append(
-                f"| {t['name']} | {t['median_ret_20d']:+.2f}% | {t['breadth_pct']:.0f}% | "
-                f"{corr} | {t['state']} | {t['crowding']} |")
-        if lines_t:
-            extra["themes"] = (
-                "| 主题 | 20日中位 | 广度 | 相关性 | 状态 | 拥挤 |\n"
-                "|---|---|---|---|---|---|\n" + "\n".join(lines_t)
-                + "\n\n> 主题分组手工维护、无法回测；只测热度，不预测热点。")
-    except Exception as e:
-        import sys as _s
-        print(f"[theme] 计算失败: {type(e).__name__}: {e}", file=_s.stderr)
-
-    # 动作清单（按市况）
     return extra
 
 
@@ -136,6 +164,7 @@ def _actions_for(regime: str) -> list[str]:
 
 
 def build_report(mkt: dict, rows: list[dict], mom: dict | None,
+                 skip_audit: bool = False,
                  gate: dict | None = None) -> str:
     """生成日报。若 templates/daily-report.md 存在则用模板渲染，否则用内置格式。"""
     now = datetime.now(ZoneInfo("Asia/Shanghai"))
@@ -144,7 +173,7 @@ def build_report(mkt: dict, rows: list[dict], mom: dict | None,
         import report as _rep
         import template as _tpl
         if _tpl.has_template("daily-report.md"):
-            extra = _build_sections(rows, mom)
+            extra = _build_sections(rows, mom, skip_audit=skip_audit)
             extra["actions"] = _actions_for(mkt.get("regime", "NEUTRAL"))
             return _rep.build_report(mkt, rows, mom, gate=gate, extra=extra)
     except Exception as e:
@@ -307,6 +336,9 @@ def main():
     ap.add_argument("--no-momentum", action="store_true")
     ap.add_argument("--deep", action="store_true")
     ap.add_argument("--no-events", action="store_true", dest="no_events")
+    ap.add_argument("--no-audit", action="store_true", dest="no_audit",
+                    help="跳过数据审计/拥挤度/主题（省约 5 分钟）")
+    ap.add_argument("--workers", type=int, default=4, help="并发处理标的数")
     args = ap.parse_args()
 
     p = get_provider()
@@ -358,7 +390,8 @@ def main():
         mom = scan.run_momentum(p, scan.load_universe("sector"), 20, 3)
 
     gate = gates.evaluate()
-    report = build_report(mkt, rows, mom, gate=gate)
+    report = build_report(mkt, rows, mom, gate=gate,
+                          skip_audit=getattr(args, 'no_audit', False))
     OUT.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now(ZoneInfo("Asia/Shanghai")).strftime("%Y-%m-%d")
     local = OUT / f"daily_{stamp}.md"

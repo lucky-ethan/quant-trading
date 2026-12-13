@@ -31,6 +31,8 @@ from __future__ import annotations
 
 import json
 import subprocess
+import threading
+import time
 from datetime import datetime, timezone
 
 # 参照系（锚点，不含结论）
@@ -46,6 +48,14 @@ REFERENCE = {
 
 class FlowDataError(RuntimeError):
     pass
+
+
+# 市场温度是「市场级」数据，与单个标的无关。
+# 每次分析个股都重取会浪费 8 秒/次（含历史序列两个 CLI 调用）。
+# 这里做进程级缓存（TTL 内复用），14 个标的只取一次。
+_TEMP_CACHE: dict = {}
+_TEMP_LOCK = threading.Lock()
+_TEMP_TTL_SECONDS = 300
 
 
 def _run(args: list[str], cli: str = "longbridge", timeout: int = 30):
@@ -134,11 +144,21 @@ def capital_flow(symbol: str, cli: str = "longbridge") -> dict:
 
 
 def market_temperature(market: str = "US", history_days: int = 10,
-                       cli: str = "longbridge") -> dict:
+                       cli: str = "longbridge", use_cache: bool = True) -> dict:
     """市场情绪温度（0-100）+ 近 N 日序列
 
     历史接口给 temperature / valuation / sentiment 三项。
+
+    带进程级缓存（默认 5 分钟）：市场温度是市场级数据，与个股无关，
+    批量扫描时不应每个标的都重取。
     """
+    key = f"{market}|{history_days}"
+    if use_cache:
+        with _TEMP_LOCK:
+            hit = _TEMP_CACHE.get(key)
+            if hit and time.time() - hit[0] < _TEMP_TTL_SECONDS:
+                return hit[1].copy() if isinstance(hit[1], dict) else hit[1]
+
     cur = _run(["market-temp", market], cli=cli)
     temp = None
     desc = ""
@@ -183,7 +203,7 @@ def market_temperature(market: str = "US", history_days: int = 10,
     except FlowDataError:
         pass
 
-    return {
+    result = {
         "available": temp is not None,
         "market": market,
         "temperature": temp,
@@ -191,6 +211,10 @@ def market_temperature(market: str = "US", history_days: int = 10,
         "change": change,
         "series": series,
     }
+    if use_cache:
+        with _TEMP_LOCK:
+            _TEMP_CACHE[key] = (time.time(), result)
+    return result
 
 
 def fetch(symbol: str, market: str | None = None,
