@@ -189,14 +189,27 @@ def scan_news(symbol: str, count: int = 20, days: int = 7) -> dict:
 
         s = _match(title, flags.get("severe", []))
         m = _match(title, flags.get("moderate", []))
+        # 时效衰减：隔夜后消息作用显著下降（夜盘已消化）
+        try:
+            import decay as _decay
+            w = _decay.effective_weight(pub, kind=_decay.classify_kind(title))
+        except Exception:
+            w = 1.0
         if s:
             tier = _source_tier(title)
             severe_hits.append({"title": title[:110], "words": s, "at": pub[:16],
-                                "tier": tier})
+                                "tier": tier, "weight": round(w, 3)})
         elif m:
             tier = _source_tier(title)
             moderate_hits.append({"title": title[:110], "words": m, "at": pub[:16],
-                                  "tier": tier})
+                                  "tier": tier, "weight": round(w, 3)})
+
+    # 时效过滤：权重 < 0.30 视为「已被市场消化」，不再作为降级依据
+    DECAY_FLOOR = 0.30
+    stale = [h for h in severe_hits + moderate_hits
+             if h.get("weight", 1.0) < DECAY_FLOOR]
+    severe_hits = [h for h in severe_hits if h.get("weight", 1.0) >= DECAY_FLOOR]
+    moderate_hits = [h for h in moderate_hits if h.get("weight", 1.0) >= DECAY_FLOOR]
 
     # 可信度加权：三级/四级来源的红旗需要至少 2 条独立来源才升级为"确认红旗"
     confirmed = [h for h in severe_hits if h.get("tier", 3) <= 2]
@@ -213,6 +226,8 @@ def scan_news(symbol: str, count: int = 20, days: int = 7) -> dict:
         "severe_count": len(confirmed or []),
         "severe_unconfirmed_count": 0 if confirmed else len(unconfirmed),
         "moderate_count": len(moderate_hits),
+        "stale_count": len(stale),
+        "stale_titles": [h["title"][:60] for h in stale[:3]],
     }
 
 

@@ -43,8 +43,23 @@ def load_universe(kind: str = "core") -> list[str]:
     return cfg.get(kind, cfg["core"])
 
 
-def market_context(provider, market: str = "US") -> dict:
-    """按市场取基准指数判市况。VIX 类指标缺失时降级（A股无对应公开指数）。"""
+# 各市场的辅助基准（用于交叉验证主基准的判断）
+AUX_BENCHMARKS = {
+    "US": [("SPY.US", "标普500"), ("QQQ.US", "纳指100")],
+    "HK": [("2800.HK", "盈富基金")],
+    "CN": [("510300.SH", "沪深300ETF")],
+}
+
+
+def market_context(provider, market: str = "US", cross_check: bool = True) -> dict:
+    """按市场取基准指数判市况。
+
+    大盘优先原则：个股分析前必须先定市场环境。本函数除主基准外，还会
+    交叉验证 1–2 个辅助指数（美股用 SPY + QQQ），两者同向时提高置信度，
+    背离时标注分歧——科技股尤其要看纳指而非只看标普。
+
+    VIX 类指标缺失时降级（A股无对应公开指数）。
+    """
     from markets import benchmark_of, vix_proxy_of
 
     bench = benchmark_of(market)
@@ -63,11 +78,50 @@ def market_context(provider, market: str = "US") -> dict:
     r["market"] = market.upper()
     r["benchmark"] = bench
     r["vix_source"] = vp if vix is not None else None
+
+    # 辅助指数交叉验证
+    if cross_check:
+        peers = []
+        for sym, label in AUX_BENCHMARKS.get(market.upper(), []):
+            if sym == bench:
+                continue
+            try:
+                d2 = completed_bars(provider.kline(sym, "day", 300))
+                if len(d2) < 60:
+                    continue
+                rr = rg.detect(d2)
+                peers.append({"symbol": sym, "label": label,
+                              "regime": rr["regime"],
+                              "confidence": rr.get("confidence")})
+            except Exception:
+                continue
+
+        r["peers"] = peers
+        if peers:
+            same = [p for p in peers if p["regime"] == r["regime"]]
+            diverge = [p for p in peers if p["regime"] != r["regime"]]
+            if diverge:
+                r["cross_check"] = "分歧"
+                r["cross_note"] = ("主基准 {} 判 {}，但 {} 判 {}——"
+                                   "结构分化，个股需看所属板块".format(
+                                       bench, r["regime"],
+                                       diverge[0]["label"], diverge[0]["regime"]))
+            else:
+                r["cross_check"] = "一致"
+                r["cross_note"] = "主基准与辅助指数同向（{}）".format(r["regime"])
+                # 同向时小幅上调置信度（上限 0.99）
+                try:
+                    r["confidence"] = round(min(0.99, float(r["confidence"]) + 0.03), 2)
+                except (TypeError, ValueError):
+                    pass
+
     return r
 
 
 def analyze_symbol(provider, symbol: str, mkt: dict, deep: bool = False,
-                   event: dict | None = None, valuation: bool = False) -> dict:
+                   event: dict | None = None, valuation: bool = False,
+                   opt: bool = True, flow: bool = True,
+                   temp_ctx: dict | None = None) -> dict:
     try:
         df = completed_bars(provider.kline(symbol, "day", 300))
     except DataError as e:
@@ -164,6 +218,55 @@ def analyze_symbol(provider, symbol: str, mkt: dict, deep: bool = False,
             out["grade"] = new_grade
             out["action"] = "⚑事件降级：" + (note[:70] if note else "见事件清单")
             out["reason"] = (out.get("reason", "") + "｜事件：" + note)[:160]
+
+    # 期权情绪（PCR + 行权价分布）：只做交叉验证，不单独改评级
+    if opt:
+        try:
+            import options as opt_mod
+            chg5d = ((close / float(e["close"].iloc[-6]) - 1) * 100
+                     if len(e) > 5 else None)
+            o = opt_mod.analyze(symbol, spot=close, price_change_5d=chg5d)
+            if o.get("available"):
+                out["opt_pcr"] = o.get("pcr")
+                out["opt_signal"] = o.get("signal", "")[:28]
+                out["opt_score"] = o.get("score", 0)
+                out["opt_front_expiry"] = o.get("front_expiry")
+        except Exception as ex:      # 期权层失败不阻断主链
+            out["opt_signal"] = f"不可用:{type(ex).__name__}"
+
+    # 聪明钱（资金流 + 情绪温度）
+    if flow:
+        try:
+            import smart_money as sm_mod
+            chg1d = chg
+            chg5d = ((close / float(e["close"].iloc[-6]) - 1) * 100
+                     if len(e) > 5 else None)
+            r = sm_mod.analyze(symbol, price_change_1d=chg1d,
+                               price_change_5d=chg5d)
+            if r.get("available"):
+                f = r.get("flow", {})
+                out["flow_net_yi"] = f.get("net_yi")
+                out["flow_trend"] = f.get("trend", "")
+                out["sm_score"] = r.get("score", 0)
+                out["sm_signal"] = r.get("signal", "")[:30]
+        except Exception as ex:
+            out["sm_signal"] = f"不可用:{type(ex).__name__}"
+
+    # 多信号共振：大盘方向 + 期权 + 聪明钱 三方一致时提高置信度
+    try:
+        votes = []
+        if isinstance(out.get("sm_score"), (int, float)):
+            votes.append(1 if out["sm_score"] > 0.25 else
+                         -1 if out["sm_score"] < -0.25 else 0)
+        if isinstance(out.get("opt_score"), (int, float)):
+            votes.append(1 if out["opt_score"] > 0.25 else
+                         -1 if out["opt_score"] < -0.25 else 0)
+        net = sum(votes)
+        if len(votes) >= 2 and abs(net) == len(votes):
+            direction = "偏多" if net > 0 else "偏空"
+            out["confluence_note"] = f"期权与资金流一致{direction}（{len(votes)}/2）"
+    except Exception:
+        pass
 
     # 同业估值分位（只做展示，不直接改评级——估值低不等于会涨）
     if valuation:
@@ -281,12 +384,33 @@ def main():
                     help="跳过事件/消息面检查（更快）")
     ap.add_argument("--valuation", action="store_true",
                     help="附加同业估值分位（多一次请求）")
+    ap.add_argument("--no-options", action="store_true", dest="no_options",
+                    help="跳过期权情绪（PCR）")
+    ap.add_argument("--no-smart-money", action="store_true", dest="no_sm",
+                    help="跳过资金流与情绪温度")
     args = ap.parse_args()
 
     p = get_provider()
     mkt = market_context(p, args.market)
     print(f"[市况] {mkt['regime']} (置信度 {mkt['confidence']}) | {mkt['reason']}", flush=True)
+    if mkt.get("cross_note"):
+        mark = "✅" if mkt.get("cross_check") == "一致" else "⚠️"
+        print(f"[大盘] {mark} {mkt['cross_note']}", flush=True)
     print(f"[路由] {mkt['route']['note']}", flush=True)
+
+    # 大盘情绪温度（一次性取，全标的复用）
+    temp_ctx = None
+    if not args.no_sm:
+        try:
+            import smart_money as sm_mod
+            temp_ctx = sm_mod.market_temperature(args.market)
+            if temp_ctx.get("available"):
+                chg = temp_ctx.get("change")
+                chg_s = f"，10日{chg:+.0f}" if chg is not None else ""
+                print(f"[情绪] {args.market} 温度 {temp_ctx['temperature']:.0f}{chg_s}"
+                      f" | {temp_ctx.get('description','')}", flush=True)
+        except Exception as e:
+            print(f"  ⚠️ 情绪温度不可用：{type(e).__name__}", flush=True)
 
     if args.mode == "momentum":
         res = run_momentum(p, load_universe(args.universe), args.lookback, args.top_n)
@@ -316,7 +440,9 @@ def main():
     for s in symbols:
         print(f"  · {s}", flush=True)
         rows.append(analyze_symbol(p, s, mkt, deep=args.deep,
-                                   event=evs.get(s), valuation=args.valuation))
+                                   event=evs.get(s), valuation=args.valuation,
+                                   opt=not args.no_options,
+                                   flow=not args.no_sm))
 
     df = pd.DataFrame(rows)
     if "grade" in df:
@@ -338,7 +464,47 @@ def main():
         df["reason"] = df["reason"].astype(str).str.slice(0, 40)
     if "action" in df.columns:
         df["action"] = df["action"].astype(str).str.slice(0, 22)
+    # 期权/聪明钱明细从宽表里摘出，改到表后展示（避免终端换行）
+    _opt_rows = [(r["symbol"], r.get("opt_pcr"), r.get("opt_score"),
+                  r.get("opt_signal", ""), r.get("opt_front_expiry"))
+                 for _, r in df.iterrows() if r.get("opt_pcr") is not None] \
+        if "opt_pcr" in df.columns else []
+    _sm_rows = [(r["symbol"], r.get("flow_net_yi"), r.get("flow_trend", ""),
+                 r.get("sm_score"), r.get("sm_signal", ""))
+                for _, r in df.iterrows() if r.get("flow_net_yi") is not None] \
+        if "flow_net_yi" in df.columns else []
+    _conf_rows = [(r["symbol"], r.get("confluence_note", ""))
+                  for _, r in df.iterrows() if r.get("confluence_note")] \
+        if "confluence_note" in df.columns else []
+
+    _drop = [c for c in ("opt_signal", "opt_front_expiry", "flow_trend",
+                         "sm_signal", "confluence_note") if c in df.columns]
+    if _drop:
+        df = df.drop(columns=_drop)
+
     print("\n" + df.to_string(index=False))
+
+    if _opt_rows:
+        print("\n[期权情绪]  PCR = Put/Call 成交量比，极端值作反向指标")
+        for sym, pcr, sc, sig, exp in _opt_rows:
+            exp_s = f" 近月{exp}" if exp else ""
+            print(f"  {sym}: PCR {pcr:.2f}  得分{sc:+.2f}{exp_s}")
+            if sig:
+                print(f"      {sig}")
+
+    if _sm_rows:
+        print("\n[聪明钱]  资金流口径：当日主力净流入（亿元）")
+        for sym, net, trend, sc, sig in _sm_rows:
+            net_s = f"{net:+.2f}亿" if net is not None else "n/a"
+            print(f"  {sym}: {net_s}  {trend}  得分{sc:+.2f}")
+            if sig:
+                print(f"      {sig}")
+
+    if _conf_rows:
+        print("\n[共振提示]")
+        for sym, note in _conf_rows:
+            print(f"  {sym}: {note}")
+
     if _val_rows:
         print("\n[同业估值]")
         for sym, note in _val_rows:
