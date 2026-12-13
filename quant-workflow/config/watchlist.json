@@ -1,0 +1,64 @@
+{
+  "_readme": [
+    "美股核心观察池。改这里即可增减标的，无需改代码。",
+    "symbol 用 Longbridge 格式：美股加 .US 后缀。",
+    "用法：python3 scripts/scan.py --watchlist all",
+    "统计：python3 scripts/watchlist_stats.py"
+  ],
+  "_version": "2026-12-13",
+
+  "groups": {
+    "ai_semis": {
+      "label": "AI 半导体",
+      "why": "AI 算力供给端，受云厂商资本开支驱动，周期性强",
+      "symbols": {
+        "NVDA.US": "英伟达",
+        "AVGO.US": "博通",
+        "AMD.US": "AMD",
+        "MU.US": "美光",
+        "INTC.US": "英特尔"
+      }
+    },
+    "mega_tech": {
+      "label": "科技巨头",
+      "why": "AI 需求端，也是现金流与回购来源，波动低于半导体",
+      "symbols": {
+        "MSFT.US": "微软",
+        "GOOGL.US": "谷歌",
+        "AMZN.US": "亚马逊",
+        "META.US": "Meta",
+        "AAPL.US": "苹果"
+      }
+    },
+    "high_beta": {
+      "label": "高波动单兵",
+      "why": "个股逻辑强于板块逻辑，需要单独看叙事",
+      "symbols": {
+        "TSLA.US": "特斯拉"
+      }
+    }
+  },
+
+  "unavailable": [
+    {
+      "name": "Anthropic",
+      "reason": "未上市，无公开交易数据",
+      "proxy": "观察 MSFT / GOOGL / AMZN 的 AI 投资与云收入加速",
+      "note": "一级市场估值与二级市场无关，不可当标的分析"
+    },
+    {
+      "name": "SpaceX",
+      "reason": "未上市，无公开交易数据",
+      "proxy": "观察 TSLA（同属马斯克生态）与卫星/航天供应链",
+      "note": "星链若分拆上市需重新纳入"
+    },
+    {
+      "name": "SK 海力士",
+      "reason": "韩股 000660.KS，Longbridge 当前不支持韩国市场",
+      "proxy": "MU.US（美光）作为 HBM/存储周期的替代观察",
+      "note": "HBM 份额海力士领先，但存储价格周期与美光同步"
+    }
+  ],
+
+  "correlation_note": "这 11 只在 AI 主题下高度相关（半导体两两 0.7+），不可当作独立标的分散化。真正的分散应跨资产类别或跨主题。"
+}

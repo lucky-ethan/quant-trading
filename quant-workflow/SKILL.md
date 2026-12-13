@@ -83,6 +83,14 @@ d = options.fetch("NVDA.US")     # ✅ 只返回事实 + 参照系
 | 5 | **事件时效** | `news` + 衰减系数 | 计算衰减权重 | 剩余效力如何影响定价 |
 | 6 | 估值分位 | 同业 PE/PB | 算分位 | 便宜是否有理由 |
 
+**修正层：Gamma 环境**（不是第七维，是修正前六维的可靠性）
+
+正 gamma 下突破多为假、支撑较硬；负 gamma 下跌破会加速、反弹易失败。
+同一根 K 线在两种环境下结论相反。
+
+判断方法与修正规则见 `references/analysis-framework.md` 第四部分。
+**数据边界**：无 OPRA 算不了 GEX，只能从 PCR + 到期日 + 行权价密度定性推断。
+
 ### 各模块用法
 
 ```bash
@@ -113,6 +121,8 @@ python3 -c "import events;print(events.effective_weight('2026-12-11T21:00:00Z'))
 | 工作流 SOP（组合层 + 技术层六步） | `references/workflow-sop.md` |
 | 输出模板（结构 + 反例 + 校验） | `references/output-template.md` |
 | **退出策略**（止损/止盈/时间止损） | `references/exit-strategy.md` |
+| **趋势判断**（分层/波动率/相关性/周期） | `references/trend-forecast.md` |
+| **Gamma 挤压**（机制详解；核心规则已并入分析框架） | `references/gamma-squeeze.md` |
 
 ## 输出规范（强制）
 
@@ -198,6 +208,22 @@ python3 scan.py --market HK --symbols 700.HK
 python3 scan.py --symbols NVDA.US --deep         # 附多周期共振
 python3 scan.py --symbols NVDA.US --options      # 附加期权 PCR（默认关闭）
 python3 scan.py --symbols NVDA.US --no-smart-money  # 跳过资金流/情绪
+```
+
+### 观察池（可扩展）
+
+```bash
+python3 scan.py --watchlist all              # 全部 11 只
+python3 scan.py --watchlist ai_semis         # AI 半导体
+python3 scan.py --watchlist mega_tech        # 科技巨头
+```
+
+池子配置在 `config/watchlist.json`，改这里即可增减，无需改代码。
+不可分析的标的（未上市/非支持市场）记在 `unavailable` 字段，附替代观察方案。
+
+```bash
+python3 watchlist_stats.py                   # 历史特征体检
+python3 watchlist_stats.py --group ai_semis  # 只跑一组
 ```
 
 **并发**：默认 4 个标的并行。单标的约 40 秒（其中 38 秒在等 CLI 返回），

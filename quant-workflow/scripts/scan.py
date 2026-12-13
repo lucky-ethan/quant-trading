@@ -35,6 +35,27 @@ BASE = Path(__file__).resolve().parent.parent
 CONFIG = BASE / "config" / "universe.json"
 
 
+def load_watchlist(group: str = "all") -> tuple[list[str], dict[str, str]]:
+    """从 config/watchlist.json 读取观察池，返回 (symbols, {symbol: 中文名})。"""
+    cfg_path = Path(__file__).resolve().parent.parent / "config" / "watchlist.json"
+    if not cfg_path.exists():
+        return [], {}
+    try:
+        cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+    except Exception:
+        return [], {}
+    syms: list[str] = []
+    names: dict[str, str] = {}
+    for gname, g in (cfg.get("groups") or {}).items():
+        if group != "all" and gname != group:
+            continue
+        for sym, cn in (g.get("symbols") or {}).items():
+            if sym not in names:
+                syms.append(sym)
+            names[sym] = cn
+    return syms, names
+
+
 def load_universe(kind: str = "core") -> list[str]:
     cfg = json.loads(CONFIG.read_text(encoding="utf-8"))
     if kind == "sector":
@@ -413,6 +434,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--symbols", nargs="*", default=None)
     ap.add_argument("--universe", default="core", choices=["core", "sector", "defensive"])
+    ap.add_argument("--watchlist", default=None,
+                    help="观察池分组：all / ai_semis / mega_tech / high_beta")
     ap.add_argument("--mode", default="signal", choices=["signal", "momentum", "chan"])
     ap.add_argument("--symbol", default="NVDA.US", help="chan 模式用")
     ap.add_argument("--market", default="US", choices=["US", "CN", "HK"],
@@ -467,7 +490,16 @@ def main():
         print(json.dumps(res, ensure_ascii=False, indent=2, default=str))
         return
 
-    symbols = args.symbols or load_universe(args.universe)
+    names: dict[str, str] = {}
+    if args.watchlist:
+        symbols, names = load_watchlist(args.watchlist)
+        if not symbols:
+            print(f"⚠️ 观察池「{args.watchlist}」为空，回退 universe")
+            symbols = load_universe(args.universe)
+        else:
+            print(f"[观察池] {args.watchlist}：{len(symbols)} 个标的", flush=True)
+    else:
+        symbols = args.symbols or load_universe(args.universe)
 
     # 事件闸门（批量，先统一取财报日历）
     evs = {}
