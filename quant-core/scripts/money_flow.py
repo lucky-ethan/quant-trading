@@ -1,30 +1,23 @@
-"""资金流与市场情绪数据（Smart Money Data）
+"""资金面（Money Flow）
 
-**职责边界**：只做「取数 + 确定性聚合」，**不做判断**。
+三层数据，只取数与确定性计算，**不做判断**：
 
-把「净流入 -7 亿」直接翻译成「看空」是危险的——同样的数字在
-下跌初期是恐慌出逃，在下跌末期可能是主力最后洗盘。判断需要结合
-趋势阶段、价格位置、消息面，这些是模型该干的活。
+1. **盘口微结构** —— 流动性、买卖压力、挂单墙（美股 L2 需订阅，无则用 K 线代理）
+2. **资金流** —— 当日主力净流入、开盘/尾盘分时段、日内形态
+3. **市场情绪** —— 情绪温度 0-100（市场级，非个股），带历史序列
 
-本模块只提供：
-    - 当日主力净流入（绝对值）
-    - 分时段拆分（开盘/午盘/尾盘）——这是机构行为的时间特征
-    - 日内趋势（前半段 vs 后半段）
-    - 市场情绪温度及其历史（0-100，含估值分与情绪分）
+原 `smart_money.py`（资金流 + 温度）与 `strategies/microstructure.py`（盘口）
+合并而来。语义上都属于"资金面"，放在 core 层（数据与基础计算）。
 
-解读框架见 references/analysis-framework.md。
-
-数据口径
---------
-capital --flow 返回**分钟级累计净流入**，因此：
-    - 末值       = 当日净流入
-    - 首尾差     = 全天累计
-    - 区间差值   = 该时段内的净流入
+为什么不做判断：同样的净流出 7 亿，在下跌初期是恐慌出逃，在末期可能是
+最后洗盘。判断需要结合趋势阶段与消息面，那是模型的事。
+解读框架见 `quant-workflow/references/analysis-framework.md`。
 
 用法：
-    from smart_money import fetch
-    d = fetch("NVDA.US")
-    print(d["flow"]["net_yi"], d["temperature"]["temperature"])
+    import money_flow as mf
+    mf.liquidity_check(df)              # 流动性过滤
+    mf.buy_sell_pressure(df)            # 买卖压力（K线代理）
+    mf.fetch("NVDA.US")                 # 资金流 + 温度
 """
 
 from __future__ import annotations
@@ -35,27 +28,26 @@ import threading
 import time
 from datetime import datetime, timezone
 
-# 参照系（锚点，不含结论）
+import pandas as pd
+
+
+# ================================================================
+# 参照系（给模型的锚点，不含结论）
+# ================================================================
 REFERENCE = {
     "net_yi": "当日主力净流入，单位亿元。绝对值需结合个股流通市值判断",
     "open_30m": "开盘 30 分钟净流入。机构建仓/出逃常集中在此",
     "close_30m": "尾盘 30 分钟净流入。护盘或调仓的信号",
     "temperature": "市场情绪温度 0-100。>80 过热，<20 过冷；变化方向比绝对值重要",
-    "valuation": "估值分 0-100。越高越贵（该指标为市场整体，非个股）",
+    "valuation": "估值分 0-100。越高越贵（市场整体，非个股）",
     "sentiment": "情绪分 0-100。越高越亢奋",
+    "pressure": "买卖压力 0-1，收盘在当日区间的位置均值。>0.6 偏多，<0.4 偏空",
+    "turnover": "日均成交额（美元）。低于 2000 万视为流动性不足",
 }
 
 
 class FlowDataError(RuntimeError):
     pass
-
-
-# 市场温度是「市场级」数据，与单个标的无关。
-# 每次分析个股都重取会浪费 8 秒/次（含历史序列两个 CLI 调用）。
-# 这里做进程级缓存（TTL 内复用），14 个标的只取一次。
-_TEMP_CACHE: dict = {}
-_TEMP_LOCK = threading.Lock()
-_TEMP_TTL_SECONDS = 300
 
 
 def _run(args: list[str], cli: str = "longbridge", timeout: int = 30):
@@ -65,20 +57,122 @@ def _run(args: list[str], cli: str = "longbridge", timeout: int = 30):
     except FileNotFoundError as e:
         raise FlowDataError("找不到 longbridge 命令") from e
     except subprocess.TimeoutExpired as e:
-        raise FlowDataError("资金流取数超时") from e
+        raise FlowDataError("取数超时") from e
 
     out = (r.stdout or "").strip()
     if r.returncode != 0 or not out:
         msg = (r.stderr or out or "").strip()
-        raise FlowDataError(msg[:300] or "资金流接口无返回")
+        raise FlowDataError(msg[:300] or "接口无返回")
     try:
         return json.loads(out)
     except json.JSONDecodeError as e:
         raise FlowDataError(f"JSON 解析失败: {out[:150]}") from e
 
 
+# ================================================================
+# 一、盘口微结构（原 microstructure）
+# ================================================================
+
+def depth_walls(snapshot: dict, k: float = 5.0) -> dict:
+    """识别显著厚于邻近档位的挂单墙。
+
+    snapshot: {"bids": [(price, volume), ...], "asks": [...]}
+    """
+    bids = snapshot.get("bids") or []
+    asks = snapshot.get("asks") or []
+    if not bids or not asks:
+        return {"support": [], "resistance": [], "error": "无盘口数据"}
+
+    def med(pairs):
+        vs = sorted(v for _, v in pairs)
+        return vs[len(vs) // 2] or 1
+
+    mb, ma = med(bids), med(asks)
+    return {
+        "support": [(p, v) for p, v in bids if v > mb * k],
+        "resistance": [(p, v) for p, v in asks if v > ma * k],
+        "bid_median": mb,
+        "ask_median": ma,
+    }
+
+
+def order_imbalance(bids: list[tuple], asks: list[tuple], levels: int = 1) -> float:
+    """OI = (买量 − 卖量) / (买量 + 卖量)，−1~+1。"""
+    b = sum(v for _, v in bids[:levels])
+    a = sum(v for _, v in asks[:levels])
+    return (b - a) / (b + a) if (b + a) > 0 else 0.0
+
+
+def spoof_filter(events: list[dict], large_size: float = 10_000,
+                 cancel_rate: float = 0.95, min_orders: int = 5) -> set:
+    """按价位统计大单撤单率，返回疑似幌骗的价位集合。
+
+    events: [{"price":..., "size":..., "cancel": True/False}, ...]
+    """
+    stats: dict[float, list[int]] = {}
+    for e in events:
+        if e.get("size", 0) >= large_size:
+            s = stats.setdefault(e["price"], [0, 0])
+            s[0] += 1
+            s[1] += int(bool(e.get("cancel")))
+    return {p for p, (n, c) in stats.items() if n >= min_orders and c / n >= cancel_rate}
+
+
+def iceberg_check(traded_at_price: float, displayed: float, ratio: float = 10.0) -> dict:
+    """冰山：同价累计成交量远超显示挂单量。"""
+    if displayed <= 0:
+        return {"iceberg": False}
+    r = traded_at_price / displayed
+    return {
+        "iceberg": r >= ratio,
+        "ratio": round(r, 1),
+        "action": "STOP_BUY" if r >= ratio else "NORMAL",
+        "note": "上方可能有隐藏卖压，等冰山融化再进" if r >= ratio else "",
+    }
+
+
+def buy_sell_pressure(df: pd.DataFrame, n: int = 20) -> dict:
+    """用 K 线位置近似买卖压力（无 L2 时的替代）。
+
+    收盘在当日区间的位置越高，说明买方越强。
+    """
+    d = df.tail(n).copy()
+    rng = (d["high"] - d["low"]).replace(0, float("nan"))
+    pos = ((d["close"] - d["low"]) / rng).fillna(0.5)
+    pressure = float(pos.mean())          # 0~1，>0.6 偏多，<0.4 偏空
+    vol_weighted = float((pos * d["volume"]).sum() / d["volume"].sum()) if d["volume"].sum() else pressure
+    return {
+        "pressure": round(pressure, 3),
+        "vol_weighted": round(vol_weighted, 3),
+        "bias": "偏多" if pressure > 0.6 else ("偏空" if pressure < 0.4 else "中性"),
+    }
+
+
+def liquidity_check(df: pd.DataFrame, min_turnover_usd: float = 20_000_000) -> dict:
+    """日均成交额过滤：低于阈值不进入扫描。"""
+    if "turnover" in df.columns:
+        avg = float(df["turnover"].tail(20).mean())
+    else:
+        avg = float((df["close"] * df["volume"]).tail(20).mean())
+    return {
+        "avg_turnover": round(avg, 0),
+        "pass": avg >= min_turnover_usd,
+        "note": "流动性充足" if avg >= min_turnover_usd else "流动性不足，剔除",
+    }
+
+
+# ================================================================
+# 二、资金流
+# ================================================================
+
 def capital_flow(symbol: str, cli: str = "longbridge") -> dict:
-    """当日资金流：净额、分时段、日内趋势（纯聚合，不含判断）"""
+    """当日资金流：净额、分时段、日内形态（纯聚合，不含判断）
+
+    capital --flow 返回分钟级**累计**净流入，因此：
+        末值     = 当日净流入
+        首尾差   = 全天累计
+        区间差值 = 该时段内的净流入
+    """
     raw = _run(["capital", symbol, "--flow"], cli=cli)
     if not isinstance(raw, list) or not raw:
         raise FlowDataError(f"资金流数据为空: {symbol}")
@@ -104,7 +198,6 @@ def capital_flow(symbol: str, cli: str = "longbridge") -> dict:
     n = len(pts)
 
     def seg(a: float, b: float) -> float | None:
-        """取 [a,b) 比例区间的净流入"""
         if n < 20:
             return None
         i, j = int(n * a), max(int(n * b), int(n * a) + 1)
@@ -116,20 +209,19 @@ def capital_flow(symbol: str, cli: str = "longbridge") -> dict:
     close_30m = seg(0.92, 1.0)
     midday = seg(0.3, 0.7)
 
-    # 日内趋势描述（事实陈述，非判断）
     half = n // 2
     first_half = pts[half][1] - first
     second_half = net - pts[half][1]
     if first_half < 0 and second_half > 0:
-        trend = "前半段流出，后半段回流"
+        pattern = "前半段流出，后半段回流"
     elif first_half > 0 and second_half < 0:
-        trend = "前半段流入，后半段转出"
+        pattern = "前半段流入，后半段转出"
     elif first_half < 0 and second_half < 0:
-        trend = "全天持续流出"
+        pattern = "全天持续流出"
     elif first_half > 0 and second_half > 0:
-        trend = "全天持续流入"
+        pattern = "全天持续流入"
     else:
-        trend = "进出均衡"
+        pattern = "进出均衡"
 
     return {
         "available": True,
@@ -138,9 +230,20 @@ def capital_flow(symbol: str, cli: str = "longbridge") -> dict:
         "open_30m_yi": round(open_30m / 1e8, 2) if open_30m is not None else None,
         "close_30m_yi": round(close_30m / 1e8, 2) if close_30m is not None else None,
         "midday_yi": round(midday / 1e8, 2) if midday is not None else None,
-        "intraday_pattern": trend,
+        "intraday_pattern": pattern,
         "points": n,
     }
+
+
+# ================================================================
+# 三、市场情绪温度（带进程级缓存）
+# ================================================================
+
+# 市场温度是「市场级」数据，与单个标的无关。
+# 每次分析个股都重取会浪费 8 秒/次（含历史序列两个 CLI 调用）。
+_TEMP_CACHE: dict = {}
+_TEMP_LOCK = threading.Lock()
+_TEMP_TTL_SECONDS = 300
 
 
 def market_temperature(market: str = "US", history_days: int = 10,
@@ -148,9 +251,7 @@ def market_temperature(market: str = "US", history_days: int = 10,
     """市场情绪温度（0-100）+ 近 N 日序列
 
     历史接口给 temperature / valuation / sentiment 三项。
-
-    带进程级缓存（默认 5 分钟）：市场温度是市场级数据，与个股无关，
-    批量扫描时不应每个标的都重取。
+    带进程级缓存（默认 5 分钟），批量扫描时只取一次。
     """
     key = f"{market}|{history_days}"
     if use_cache:
@@ -217,12 +318,13 @@ def market_temperature(market: str = "US", history_days: int = 10,
     return result
 
 
+# ================================================================
+# 统一入口
+# ================================================================
+
 def fetch(symbol: str, market: str | None = None,
           cli: str = "longbridge") -> dict:
-    """取齐资金流与情绪事实数据。
-
-    不返回「看多/看空」结论。
-    """
+    """取齐资金面事实数据（资金流 + 情绪温度），不含判断。"""
     out = {
         "symbol": symbol,
         "available": False,
@@ -251,7 +353,7 @@ def fetch(symbol: str, market: str | None = None,
 def brief(d: dict) -> str:
     """一行事实摘要（不含判断）"""
     if not d.get("available"):
-        return "资金流数据不可用"
+        return "资金面数据不可用"
     f = d.get("flow", {})
     t = d.get("temperature", {})
     parts = []
@@ -264,12 +366,13 @@ def brief(d: dict) -> str:
     return " · ".join(parts)
 
 
-# ---------------------------------------------------------------- CLI
+# ================================================================
+# CLI
+# ================================================================
 if __name__ == "__main__":
     import argparse
 
-    ap = argparse.ArgumentParser(description="资金流与情绪事实数据（仅供模型解读）")
+    ap = argparse.ArgumentParser(description="资金面事实数据（仅供模型解读）")
     ap.add_argument("symbol", nargs="?", default="NVDA.US")
     a = ap.parse_args()
-
     print(json.dumps(fetch(a.symbol), ensure_ascii=False, indent=2))

@@ -28,7 +28,8 @@ import indicators as ind
 import regime as rg
 import events as ev_mod
 from data_adapter import kline_integrity, DataError, completed_bars, get_provider
-from strategies import chan, grid, microstructure, momentum, trend
+import money_flow as mf
+from strategies import chan, grid, momentum, trend
 
 BASE = Path(__file__).resolve().parent.parent
 CONFIG = BASE / "config" / "universe.json"
@@ -166,7 +167,7 @@ def analyze_symbol(provider, symbol: str, mkt: dict, deep: bool = False,
 
     # 数据完整性检查：截断/空值/异常价 → 决定是否可用于指标计算
     integ = kline_integrity(df, requested_count=300)
-    liq = microstructure.liquidity_check(df)
+    liq = mf.liquidity_check(df)
     e = ind.enrich(df)
     last = e.iloc[-1]
     close = float(last["close"])
@@ -182,7 +183,7 @@ def analyze_symbol(provider, symbol: str, mkt: dict, deep: bool = False,
         "ma50": round(float(last["ma50"]), 2) if pd.notna(last["ma50"]) else None,
         "atr": round(float(last["atr"]), 2) if pd.notna(last["atr"]) else None,
         "liquidity": "OK" if liq["pass"] else "LOW",
-        "pressure": microstructure.buy_sell_pressure(df)["bias"],
+        "pressure": mf.buy_sell_pressure(df)["bias"],
         "data_ok": integ["ok"],
     }
     if not integ["ok"]:
@@ -277,8 +278,7 @@ def analyze_symbol(provider, symbol: str, mkt: dict, deep: bool = False,
 
     if flow:
         try:
-            import smart_money as sm_mod
-            r = sm_mod.fetch(symbol)
+            r = mf.fetch(symbol)
             f = r.get("flow", {})
             if f.get("net_yi") is not None:
                 out["flow_net_yi"] = f["net_yi"]
@@ -426,8 +426,7 @@ def main():
     temp_ctx = None
     if not args.no_sm:
         try:
-            import smart_money as sm_mod
-            temp_ctx = sm_mod.market_temperature(args.market)
+            temp_ctx = mf.market_temperature(args.market)
             if temp_ctx.get("available"):
                 chg = temp_ctx.get("change")
                 chg_s = f"，10日{chg:+.0f}" if chg is not None else ""

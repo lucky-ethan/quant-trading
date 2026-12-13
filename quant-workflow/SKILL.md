@@ -79,7 +79,7 @@ d = options.fetch("NVDA.US")     # ✅ 只返回事实 + 参照系
 | 1 | **大盘环境** | SPY + QQQ 双指数 | 判 regime + 交叉验证 | 两指数分歧时判断该看哪个 |
 | 2 | 技术面 | K 线 | ADX/Hurst/ER/均线 | 结合形态判断趋势阶段 |
 | 3 | **期权** | `option volume` | PCR、行权价密度 | PCR 高低的含义 |
-| 4 | **资金流** | `capital --flow` | 净流入、分时段聚合 | 背离与持续性 |
+| 4 | **资金面** | `capital --flow` + 盘口 | 净流入、分时段、买卖压力 | 背离与持续性 |
 | 5 | **事件时效** | `news` + 衰减系数 | 计算衰减权重 | 剩余效力如何影响定价 |
 | 6 | 估值分位 | 同业 PE/PB | 算分位 | 便宜是否有理由 |
 
@@ -89,8 +89,8 @@ d = options.fetch("NVDA.US")     # ✅ 只返回事实 + 参照系
 # 期权事实数据（可选，scan 需 --options）
 python3 -c "import options;print(options.fetch('NVDA.US',spot=127.5))"
 
-# 资金流 + 情绪温度事实数据
-python3 -c "import smart_money;print(smart_money.fetch('NVDA.US'))"
+# 资金面（资金流 + 情绪温度 + 盘口压力）
+python3 -c "import money_flow;print(money_flow.fetch('NVDA.US'))"
 
 # 消息衰减系数（已并入 events）
 python3 -c "import events;print(events.effective_weight('2026-12-11T21:00:00Z'))"
