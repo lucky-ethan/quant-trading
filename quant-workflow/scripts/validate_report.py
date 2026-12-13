@@ -30,7 +30,17 @@ REQUIRED_SECTIONS = {
     "风险点": "至少 1 条，每条必须含具体数字",
     "证伪条件": "什么信号出现时判断失效",
     "判断有效期": "这个结论多长时间内有效（3日/1周/到下次财报）",
+    "数据边界": "哪些数据有、哪些没有、因此哪些结论不能下",
 }
+
+# 无依据的禁用短语（出现即判不合格）
+FORBIDDEN_PHRASES = [
+    "根据经验", "一般来说", "通常情况", "通常来说",
+    "市场普遍认为", "大家认为", "业内认为",
+    "主力吸筹", "主力建仓", "机构在吸筹", "机构建仓",
+    "大概率上涨", "大概率下跌", "有望", "或将",
+    "不言而喻", "显而易见", "众所周知",
+]
 
 MIN_BULLET = 3          # 多空各至少几条
 MIN_RISK = 1
@@ -165,6 +175,23 @@ def validate(text: str) -> dict:
             f"{len(body)} 字" if has_period else "未说明时间跨度")
     else:
         add("判断有效期明确", False, "章节缺失")
+
+    # 7.5) 数据边界：必须列出缺失维度
+    key = next((k for k in secs if "数据边界" in k), None)
+    if key:
+        body = secs[key]
+        n_rows = body.count("|")
+        has_gap = ("❌" in body) or ("⚠️" in body) or ("无" in body) or ("不可用" in body)
+        add("数据边界展开", n_rows >= 6, f"{n_rows} 个表格分隔符")
+        add("承认数据缺失", has_gap,
+            "有缺失标注" if has_gap else "全是 ✅，未承认任何缺失——不可信")
+    else:
+        add("数据边界章节", False, "缺失：必须列出哪些数据没有")
+
+    # 7.6) 禁用短语（无依据信号）
+    hits = [w for w in FORBIDDEN_PHRASES if w in text]
+    add("无依据表述", len(hits) == 0,
+        "无" if not hits else f"出现禁用短语：{'、'.join(hits[:4])}")
 
     # 8) 明确的单方向结论（防止"综合来看需关注"式骑墙）
     key = next((k for k in secs if "结论" in k), None)

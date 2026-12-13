@@ -536,6 +536,14 @@ _good = """# X
 ## 裁决
 空方占优。看多是估值理由，看空是趋势证据。
 
+## 数据边界
+
+| 数据 | 状态 | 影响 |
+|---|---|---|
+| K 线 | ✅ 300 根 | 可判断趋势 |
+| 资金流 | ⚠️ 仅单日 | 无法判断持续性 |
+| 13F 持仓 | ❌ 无 | 不能判断机构行为 |
+
 ## 交易计划
 - 方向：long，价格区间 124.30 – 127.53
 - 初始止损：107.39（2ATR）
@@ -566,6 +574,13 @@ check("骑墙结论被拒", _vr.validate(_bad2)["passed"] is False)
 _bad3 = _good.replace("1. 跌破 124.30 后看 107.39，空间 15.8%\n2. 反弹需涨 14.1% 才触及 MA20",
                       "1. 主力资金流出，需警惕抛压")
 check("风险点无数字被拒", _vr.validate(_bad3)["passed"] is False)
+
+_bad_nb = _good.replace("## 数据边界", "## 数据说明")
+check("缺数据边界章节被拒", _vr.validate(_bad_nb)["passed"] is False)
+
+_bad_phrase = _good.replace("不能买。趋势向下且资金持续流出。",
+                            "根据经验，这种情况通常会反弹。")
+check("禁用短语（根据经验）被拒", _vr.validate(_bad_phrase)["passed"] is False)
 
 _bad4 = _good.replace("1. 营收同比 +103%，数据中心 +110%\n2. PE 13.7 倍处历史低位\n3. RSI 32.6 接近超卖",
                       "1. 基本面良好\n2. 估值合理\n3. 技术面超卖")
