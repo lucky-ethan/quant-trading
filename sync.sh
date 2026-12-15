@@ -12,7 +12,7 @@
 
 set -uo pipefail
 
-REPO="/Users/chukun/work/workspace/ai-work/quant-trading"
+REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SKILLS="$HOME/.workbuddy/skills"
 DIRS=(quant-core quant-signals quant-portfolio quant-research quant-workflow quant-history)
 

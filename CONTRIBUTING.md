@@ -18,7 +18,7 @@
 ## 开发环境
 
 ```bash
-git clone https://gitee.com/ZhiYaoXiGuanJiuHao/quant-trading.git
+git clone https://github.com/lucky-ethan/quant-trading.git
 cd quant
 
 pip install -r quant-workflow/requirements.txt

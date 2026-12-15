@@ -421,7 +421,7 @@ API 返回 200 但数据可能被截断。
 
 ```bash
 # 1. 克隆
-git clone https://gitee.com/ZhiYaoXiGuanJiuHao/quant-trading.git
+git clone https://github.com/lucky-ethan/quant-trading.git
 cd quant-trading
 
 # 2. Python 依赖
@@ -844,7 +844,7 @@ AI 会：
 改代码即时生效，不用重装：
 
 ```bash
-git clone https://gitee.com/ZhiYaoXiGuanJiuHao/quant-trading.git ~/quant-trading
+git clone https://github.com/lucky-ethan/quant-trading.git ~/quant-trading
 cd ~/quant-trading
 
 # WorkBuddy
