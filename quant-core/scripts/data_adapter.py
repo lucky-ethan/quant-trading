@@ -18,6 +18,7 @@ import json
 import os
 import subprocess
 import threading
+import time
 from abc import ABC, abstractmethod
 from pathlib import Path
 from typing import Iterable
@@ -68,37 +69,67 @@ class LongbridgeProvider(DataProvider):
 
     name = "longbridge"
 
-    def __init__(self, cli: str = "longbridge", timeout: int = 30, cache: bool = True):
+    # 这些错误重试也没用（权限/鉴权/参数问题），直接抛
+    _PERMANENT_HINTS = (
+        "301604", "no quote access", "permission", "permission denied",
+        "unauthorized", "token", "scope", "invalid", "not found",
+    )
+
+    def __init__(self, cli: str = "longbridge", timeout: int = 30, cache: bool = True,
+                 retries: int = 1):
         self.cli = cli
         self.timeout = timeout
         self.cache = cache
+        self.retries = retries
         self._mem: dict[str, list[dict]] = {}
         self._lock = threading.Lock()
 
     # -- 底层调用 --------------------------------------------------
     def _run(self, args: list[str]) -> list | dict:
-        cmd = [self.cli, *args, "--format", "json"]
-        try:
-            r = subprocess.run(cmd, capture_output=True, text=True, timeout=self.timeout)
-        except FileNotFoundError as e:
-            raise DataError(
-                "找不到 longbridge 命令。请先安装并登录：\n"
-                "  brew install --cask longbridge/tap/longbridge-terminal\n"
-                "  longbridge auth login"
-            ) from e
-        except subprocess.TimeoutExpired as e:
-            raise DataError(f"取数超时：{' '.join(cmd)}") from e
+        """调用 CLI。瞬时故障（并发下偶发的空返回/退出码非 0）重试一次。
 
-        if r.returncode != 0:
-            msg = (r.stderr or r.stdout or "").strip()
-            raise DataError(f"longbridge 报错：{msg[:400]}")
-        out = (r.stdout or "").strip()
-        if not out:
-            raise DataError("longbridge 返回空结果")
-        try:
-            return json.loads(out)
-        except json.JSONDecodeError as e:
-            raise DataError(f"无法解析 JSON：{out[:200]}") from e
+        起因：scan 的 market_context 会并行起 5 个 CLI 子进程，偶发某个
+        调用返回非 0，单个子进程失败会让整个市况判定抛 RuntimeError。
+        权限类错误不重试，直接抛。
+        """
+        cmd = [self.cli, *args, "--format", "json"]
+        last_err = None
+        for attempt in range(self.retries + 1):
+            try:
+                r = subprocess.run(cmd, capture_output=True, text=True, timeout=self.timeout)
+            except FileNotFoundError as e:
+                raise DataError(
+                    "找不到 longbridge 命令。请先安装并登录：\n"
+                    "  brew install --cask longbridge/tap/longbridge-terminal\n"
+                    "  longbridge auth login"
+                ) from e
+            except subprocess.TimeoutExpired as e:
+                last_err = DataError(f"取数超时：{' '.join(cmd)}")
+                if attempt < self.retries:
+                    time.sleep(0.8)
+                    continue
+                raise last_err from e
+
+            out = (r.stdout or "").strip()
+            if r.returncode == 0 and out:
+                try:
+                    data = json.loads(out)
+                except json.JSONDecodeError as e:
+                    raise DataError(f"无法解析 JSON：{out[:200]}") from e
+                # 退出码 0 但响应体是 {"error": ...} —— 不能当成功
+                if isinstance(data, dict) and "error" in data:
+                    raise DataError(f"longbridge 报错：{str(data['error'])[:300]}")
+                return data
+
+            msg = (r.stderr or out or "").strip()
+            last_err = DataError(f"longbridge 报错：{msg[:400] or '空返回'}")
+            if any(h in msg.lower() for h in self._PERMANENT_HINTS):
+                raise last_err
+            if attempt < self.retries:
+                time.sleep(0.8)
+                continue
+            raise last_err
+        raise last_err  # pragma: no cover
 
     # -- 报价 ------------------------------------------------------
     def quote(self, symbols: Iterable[str]) -> list[dict]:

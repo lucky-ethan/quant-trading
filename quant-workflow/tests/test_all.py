@@ -600,5 +600,78 @@ check("+DI>−DI 且收盘>MA20 → 方向向上", _up2 is True and _conf2 is Fa
 _up3, _src3, _conf3 = _rg.trend_direction(float("nan"), float("nan"), 100, 90)
 check("DI 缺失时退回均线", _up3 is True and _src3 == "收盘价vsMA20", f"{_up3} {_src3}")
 
+# ── 取数层健壮性（2026-12-19）──
+import options as _opt
+import data_adapter as _da
+from datetime import date as _date, timedelta as _td
+
+# 到期日不再被截断成 6 个（否则看不到月度合约，会把「只有周度」当成事实）
+_fake_chain = [{"expiry_date": (_date.today() + _td(days=d)).isoformat()}
+               for d in (3, 5, 10, 20, 40, 60, 90, 120)]
+_orig_run = _opt._run
+_opt._run = lambda args, cli="longbridge", timeout=30: _fake_chain
+try:
+    _all = _opt.expiries("X.US", limit=None)
+    _near = _opt.expiries("X.US")
+    check("expiries(limit=None) 返回全部到期日", len(_all) == 8, f"got {len(_all)}")
+    check("expiries 默认仍只给最近 6 个", len(_near) == 6 and _near == _all[:6])
+finally:
+    _opt._run = _orig_run
+
+# 退出码 0 但响应体是 {"error": ...} 时不能当成功
+_orig_sub = _da.subprocess.run
+
+
+class _R:
+    def __init__(self, rc, out, err=""):
+        self.returncode, self.stdout, self.stderr = rc, out, err
+
+
+_calls = {"n": 0}
+
+
+def _flaky(cmd, **kw):
+    _calls["n"] += 1
+    if _calls["n"] == 1:
+        return _R(1, "", "temporary failure")
+    return _R(0, '{"symbol":"NVDA.US"}', "")
+
+
+_da.subprocess.run = _flaky
+try:
+    _prov = _da.LongbridgeProvider(retries=1)
+    _got = _prov._run(["quote", "NVDA.US"])
+    check("瞬时失败重试一次后成功", _got == {"symbol": "NVDA.US"} and _calls["n"] == 2)
+finally:
+    _da.subprocess.run = _orig_sub
+
+_da.subprocess.run = lambda cmd, **kw: _R(0, '{"error":{"code":301604}}', "")
+try:
+    _raised = False
+    try:
+        _da.LongbridgeProvider()._run(["option", "quote", "X"])
+    except _da.DataError:
+        _raised = True
+    check("成功退出但含 error 字段 → 抛异常", _raised)
+finally:
+    _da.subprocess.run = _orig_sub
+
+_da.subprocess.run = lambda cmd, **kw: _R(1, "", "301604 no quote access")
+try:
+    _n = {"c": 0}
+
+    def _perm(cmd, **kw):
+        _n["c"] += 1
+        return _R(1, "", "301604 no quote access")
+
+    _da.subprocess.run = _perm
+    try:
+        _da.LongbridgeProvider(retries=2)._run(["option", "quote", "X"])
+    except _da.DataError:
+        pass
+    check("权限类错误不重试", _n["c"] == 1, f"called {_n['c']} times")
+finally:
+    _da.subprocess.run = _orig_sub
+
 print(f"\n结果：{PASS} 通过 / {FAIL} 失败")
 sys.exit(1 if FAIL else 0)

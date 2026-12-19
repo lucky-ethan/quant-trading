@@ -56,9 +56,13 @@ def _run(args: list[str], cli: str = "longbridge", timeout: int = 30):
         msg = (r.stderr or out or "").strip()
         raise OptionDataError(msg[:300] or "期权接口无返回")
     try:
-        return json.loads(out)
+        data = json.loads(out)
     except json.JSONDecodeError as e:
         raise OptionDataError(f"JSON 解析失败: {out[:150]}") from e
+    # 退出码 0 但响应体是 {"error": ...} —— 不能当成功（否则 _has_opra 会误判有权限）
+    if isinstance(data, dict) and "error" in data:
+        raise OptionDataError(str(data["error"])[:300])
+    return data
 
 
 def option_volume(symbol: str, cli: str = "longbridge") -> dict:
@@ -85,8 +89,15 @@ def option_volume(symbol: str, cli: str = "longbridge") -> dict:
     }
 
 
-def expiries(symbol: str, cli: str = "longbridge", limit: int = 6) -> list[str]:
-    """可用到期日（已过滤过期日）"""
+def expiries(symbol: str, cli: str = "longbridge",
+             limit: int | None = 6) -> list[str]:
+    """可用到期日（已过滤过期日）。
+
+    limit=None 返回全部（含月度/远月）。默认只给最近 6 个，是为了扫描表里
+    的「近月」字段；但只取 6 个会让 12 月底的 NVDA 只看到周度合约、看不到
+    2027-01-15 这类月度——分析买 Call 时会被误导成「只有周度」，所以
+    fetch 里额外给了完整列表。
+    """
     raw = _run(["option", "chain", symbol], cli=cli)
     if not isinstance(raw, list):
         return []
@@ -101,7 +112,8 @@ def expiries(symbol: str, cli: str = "longbridge", limit: int = 6) -> list[str]:
                 out.append(d)
         except ValueError:
             continue
-    return sorted(out)[:limit]
+    out = sorted(out)
+    return out if limit is None else out[:limit]
 
 
 def strike_profile(symbol: str, expiry: str | None = None,
@@ -178,6 +190,8 @@ def fetch(symbol: str, spot: float | None = None,
         "put_volume": None,
         "put_share": None,
         "expiries": [],
+        "near_expiries": [],
+        "expiry_count": 0,
         "front_expiry": None,
         "strike_profile": {},
         "opra": False,
@@ -200,8 +214,10 @@ def fetch(symbol: str, spot: float | None = None,
     })
 
     try:
-        exps = expiries(symbol, cli=cli)
+        exps = expiries(symbol, cli=cli, limit=None)   # 全部到期日（含月度/远月）
         out["expiries"] = exps
+        out["near_expiries"] = exps[:6]
+        out["expiry_count"] = len(exps)
         out["front_expiry"] = exps[0] if exps else None
     except OptionDataError:
         pass

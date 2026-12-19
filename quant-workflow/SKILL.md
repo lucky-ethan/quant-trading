@@ -296,7 +296,7 @@ python3 ~/.workbuddy/skills/quant-history/scripts/compare.py
 ## 测试
 
 ```bash
-python3 tests/test_all.py     # 192 条断言，覆盖全部 5 个 skill
+python3 tests/test_all.py     # 全部断言（约 200 条），覆盖全部 5 个 skill
 ```
 
 ## 依赖

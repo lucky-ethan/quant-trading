@@ -315,7 +315,7 @@ def main():
         print(f"{OK} 环境就绪（{len(warns)} 项提示）")
         print()
         print("下一步：")
-        print("  cd ../quant-workflow/tests && python3 test_all.py   # 自测 161 条")
+        print("  cd ../quant-workflow/tests && python3 test_all.py   # 自测全部断言")
         print("  cd ../quant-workflow/scripts && python3 run_daily.py --universe core")
     else:
         print(f"{FAIL} 有 {len(fails)} 项必须修复（{len(warns)} 项提示）")
