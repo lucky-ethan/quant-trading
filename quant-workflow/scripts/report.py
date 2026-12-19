@@ -5,8 +5,17 @@
 """
 from __future__ import annotations
 
+import sys as _sys
+from pathlib import Path as _Path
+
 from datetime import datetime
 from zoneinfo import ZoneInfo
+
+# --- 跨 skill 路径引导（勿删）---
+_sys.path.insert(0, str(_Path(__file__).resolve().parent))
+import _bootstrap as _bs
+_bs.ensure_paths("workflow", _Path(__file__).resolve().parent.parent)
+# --- end ---
 
 import template as tpl
 

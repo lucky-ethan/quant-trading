@@ -28,9 +28,9 @@ import pandas as pd
 import backtest as bt
 import backtest_strategies as bs
 import indicators as ind
-import scan
 from data_adapter import DataError, completed_bars, get_provider
 from strategies import trend
+from universe import load_universe
 
 BASE = Path(__file__).resolve().parent.parent
 OUT = BASE / "output"
@@ -87,7 +87,7 @@ def run_single(provider, symbol: str, years: int, capital: float) -> dict:
 def run_momentum(provider, universe: str, capital: float, lookback: int = 20,
                  top_n: int = 3, rebalance_days: int = 21) -> dict:
     closes = {}
-    for s in scan.load_universe(universe):
+    for s in load_universe(universe):
         try:
             closes[s] = completed_bars(provider.kline(s, "day", 1000))["close"]
         except DataError:

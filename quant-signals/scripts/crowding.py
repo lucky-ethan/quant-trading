@@ -243,7 +243,7 @@ def main():
     args = ap.parse_args()
 
     if args.market:
-        from scan import load_universe
+        from universe import load_universe   # 股票池定义在 quant-core，别反向依赖 workflow
         pool = load_universe("core" if args.market == "US" else "sector")
         mc = market_correlation(pool)
         if args.json:

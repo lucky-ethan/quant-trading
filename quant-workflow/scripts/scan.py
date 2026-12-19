@@ -57,12 +57,13 @@ def load_watchlist(group: str = "all") -> tuple[list[str], dict[str, str]]:
 
 
 def load_universe(kind: str = "core") -> list[str]:
-    cfg = json.loads(CONFIG.read_text(encoding="utf-8"))
-    if kind == "sector":
-        return list(cfg["sector"].keys())
-    if kind == "defensive":
-        return cfg["defensive"]
-    return cfg.get(kind, cfg["core"])
+    """兼容旧调用：股票池读取已下沉到 quant-core/scripts/universe.py
+
+    run_daily 等仍调用 scan.load_universe()，这里保留同名转发，
+    避免外部脚本 import 报错；新代码请直接用 from universe import load_universe。
+    """
+    from universe import load_universe as _load
+    return _load(kind)
 
 
 # 各市场的辅助基准（用于交叉验证主基准的判断）

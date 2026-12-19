@@ -673,5 +673,25 @@ try:
 finally:
     _da.subprocess.run = _orig_sub
 
+# ── 股票池下沉到 core（2026-12-19：research/signals 不得反向依赖 workflow）──
+import universe as _uni
+import scan as _scan
+
+_u_core = _uni.load_universe("core")
+_u_scan = _scan.load_universe("core")
+check("universe.load_universe 与 scan.load_universe 一致", _u_core == _u_scan and len(_u_core) > 0)
+check("universe 支持 defensive 池", len(_uni.load_universe("defensive")) > 0)
+check("universe 未知名称退回 core", _uni.load_universe("__nope__") == _u_core)
+
+# 子进程验证：不挂 workflow 也必须能 import universe（research 层场景）
+import subprocess as _sp
+_rc = _sp.run([sys.executable, "-c",
+               f"import sys; sys.path.insert(0, {str(_SKILL.parent / 'quant-research' / 'scripts')!r});"
+               "import _bootstrap as b; b.ensure_paths('research', __import__('pathlib').Path.cwd());"
+               "import universe; print(len(universe.load_universe('core')))"],
+              capture_output=True, text=True, cwd=str(_SKILL.parent / 'quant-research'))
+check("research 依赖链可 import universe", _rc.returncode == 0 and _rc.stdout.strip().isdigit(),
+      _rc.stderr[-120:])
+
 print(f"\n结果：{PASS} 通过 / {FAIL} 失败")
 sys.exit(1 if FAIL else 0)
