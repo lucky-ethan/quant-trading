@@ -29,6 +29,24 @@ import indicators as ind
 from data_adapter import completed_bars, get_provider
 
 
+def trend_direction(pdi, mdi, close, ma20):
+    """趋势方向只能有一个依据：优先 +DI/-DI（方向性运动的定义），缺失时才退回均线。
+
+    两者冲突时返回 conflict=True，由调用方下调置信度。
+    禁止用「站上 MA20」去覆盖 −DI > +DI 的下跌方向——那会把下跌趋势误判成 TREND_UP。
+
+    返回：(direction_up, 依据说明, 是否方向分歧)
+    """
+    if pd.notna(pdi) and pd.notna(mdi):
+        direction_up = bool(pdi > mdi)
+        src = "+DI/-DI"
+        conflict = bool(pd.notna(ma20) and ((close > ma20) != direction_up))
+        return direction_up, src, conflict
+    if pd.notna(ma20):
+        return bool(close > ma20), "收盘价vsMA20", False
+    return True, "无方向依据", False
+
+
 def detect(df: pd.DataFrame, vix: float | None = None) -> dict:
     """判定市场状态。
 
@@ -87,11 +105,15 @@ def detect(df: pd.DataFrame, vix: float | None = None) -> dict:
         conf = min(0.95, 0.6 + (vix - 30) / 50)
         reason = f"VIX={vix:.1f} > 30，系统性风险，停止做多"
     elif votes["trend"] >= votes["range"] and votes["trend"] >= 3:
-        direction_up = (pd.notna(pdi) and pd.notna(mdi) and pdi > mdi) or (close > ma20 if pd.notna(ma20) else True)
+        direction_up, dir_src, dir_conflict = trend_direction(pdi, mdi, close, ma20)
         regime = "TREND_UP" if direction_up else "TREND_DOWN"
         conf = min(0.95, 0.45 + 0.1 * votes["trend"])
+        if dir_conflict:
+            conf = round(max(0.35, conf - 0.15), 4)
         reason = (f"ADX={adx_v:.1f}，Hurst={h:.2f}，ER={er:.2f}，"
-                  f"+DI={pdi:.1f}/-DI={mdi:.1f} → 趋势{'向上' if direction_up else '向下'}")
+                  f"+DI={pdi:.1f}/-DI={mdi:.1f}（方向依据：{dir_src}）→ 趋势{'向上' if direction_up else '向下'}")
+        if dir_conflict:
+            reason += f"；⚠️ 方向分歧：收盘价{close:.2f} 与 MA20 {ma20:.2f} 的关系与 DI 方向相反，置信度下调"
     elif votes["range"] >= 3:
         regime = "RANGE"
         conf = min(0.9, 0.45 + 0.1 * votes["range"])

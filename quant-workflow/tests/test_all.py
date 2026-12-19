@@ -586,5 +586,19 @@ _bad4 = _good.replace("1. 营收同比 +103%，数据中心 +110%\n2. PE 13.7 �
                       "1. 基本面良好\n2. 估值合理\n3. 技术面超卖")
 check("看多无数据被拒", _vr.validate(_bad4)["passed"] is False)
 
+# ── 市况方向判定（2026-12-19 修复：−DI>+DI 但收盘>MA20 不得判 TREND_UP）──
+import regime as _rg
+
+_up, _src, _conf = _rg.trend_direction(25.19, 30.04, 727.39, 715.90)
+check("−DI>+DI 且收盘>MA20 → 方向向下", _up is False, f"got {_up}")
+check("方向冲突被标记", _conf is True)
+check("方向依据为 +DI/-DI", _src == "+DI/-DI", str(_src))
+
+_up2, _src2, _conf2 = _rg.trend_direction(40, 20, 100, 90)
+check("+DI>−DI 且收盘>MA20 → 方向向上", _up2 is True and _conf2 is False)
+
+_up3, _src3, _conf3 = _rg.trend_direction(float("nan"), float("nan"), 100, 90)
+check("DI 缺失时退回均线", _up3 is True and _src3 == "收盘价vsMA20", f"{_up3} {_src3}")
+
 print(f"\n结果：{PASS} 通过 / {FAIL} 失败")
 sys.exit(1 if FAIL else 0)
