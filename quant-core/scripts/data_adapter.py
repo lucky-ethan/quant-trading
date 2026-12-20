@@ -50,6 +50,9 @@ class DataProvider(ABC):
     def news(self, symbol: str, count: int = 10) -> list[dict]:
         return []
 
+    def news_detail(self, news_id: str) -> dict:
+        return {}
+
     def depth(self, symbol: str) -> dict:
         raise DataError(f"{self.name} 不支持盘口深度")
 
@@ -212,13 +215,25 @@ class LongbridgeProvider(DataProvider):
 
     # -- 新闻 ------------------------------------------------------
     def news(self, symbol: str, count: int = 10) -> list[dict]:
+        """个股新闻列表（标题级）。count 会传给 CLI —— 默认只返回 20 条，
+        算「新闻密度」时需要更多样本（40 条），否则基线会被截断抬高。"""
         try:
-            raw = self._run(["news", symbol])
+            raw = self._run(["news", symbol, "--count", str(max(int(count), 10))])
         except DataError:
             return []
         if isinstance(raw, dict):
             raw = raw.get("news") or raw.get("items") or []
         return raw[:count] if isinstance(raw, list) else []
+
+    def news_detail(self, news_id: str) -> dict:
+        """单条新闻正文（title/content）。失败返回 {}，调用方自行降级。"""
+        if not news_id:
+            return {}
+        try:
+            raw = self._run(["news", "detail", str(news_id)])
+        except DataError:
+            return {}
+        return raw if isinstance(raw, dict) else {}
 
 
 # ---------------------------------------------------------------- CSV

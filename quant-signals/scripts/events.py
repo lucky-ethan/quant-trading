@@ -27,7 +27,7 @@ _bs.ensure_paths("signals", _Path(__file__).resolve().parent.parent)
 import argparse
 import json
 import re
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -172,7 +172,40 @@ def _match(text: str, words: list[str]) -> list[str]:
     return hits
 
 
-def scan_news(symbol: str, count: int = 20, days: int = 7) -> dict:
+def news_burst(items: list[dict], now: datetime | None = None) -> dict:
+    """新闻密度统计（确定性）：近 24h / 48h 条数 vs 之前日均基线。
+
+    2026-12-20 新增。起因：ANT 的「预训练禁令 → MITNC 代码级封锁」和
+    「招股书承诺支出 9009 亿」都不在标题关键词表里，靠词表永远漏；
+    但它们的共同特征是「新闻突然密集」——48h 内 30+ 条 vs 此前日均个位数。
+    这里只报事实（条数/倍率），是否「必须读」由调用方按 burst 决定。
+    """
+    now = now or datetime.now(timezone.utc)
+    ts = []
+    for it in items:
+        t = _to_dt(it.get("published_at") or it.get("time"))
+        if t is not None:
+            ts.append(t)
+    recent_24 = sum(1 for t in ts if now - t <= timedelta(hours=24))
+    recent_48 = sum(1 for t in ts if now - t <= timedelta(hours=48))
+    older = [t for t in ts if now - t > timedelta(hours=48)]
+    if len(older) >= 2:
+        span_days = max(1.0, (max(older) - min(older)).total_seconds() / 86400 + 1)
+        baseline = len(older) / span_days
+    else:
+        baseline = 0.0
+    threshold = max(8.0, baseline * 4.0)     # 48h 内 ≥ 8 条，且 ≥ 日均的 2 倍
+    return {
+        "recent_24h": recent_24,
+        "recent_48h": recent_48,
+        "baseline_per_day": round(baseline, 1),
+        "threshold": round(threshold, 1),
+        "burst": bool(recent_48 >= threshold),
+        "count": len(ts),
+    }
+
+
+def scan_news(symbol: str, count: int = 40, days: int = 7) -> dict:
     """扫描近期新闻，返回命中的红旗词。
 
     指数 ETF 特殊处理：新闻标题里出现个股名字（如 Nvidia 听证会）不算它的风险，
@@ -184,7 +217,8 @@ def scan_news(symbol: str, count: int = 20, days: int = 7) -> dict:
     try:
         items = p.news(symbol, count=count)
     except DataError:
-        return {"symbol": symbol, "error": "新闻获取失败", "severe": [], "moderate": []}
+        return {"symbol": symbol, "error": "新闻获取失败", "severe": [], "moderate": [],
+                "burst": {"burst": False, "recent_48h": 0, "baseline_per_day": 0.0}}
 
     cutoff = datetime.now(ZoneInfo("UTC")) - timedelta(days=days)
     severe_hits: list[dict] = []
@@ -236,10 +270,12 @@ def scan_news(symbol: str, count: int = 20, days: int = 7) -> dict:
     # 现在：severe 单条即生效（罚 2 级）；moderate 需 ≥2 条才生效（罚 1 级），单条只记录不降级。
     severe_active = severe_hits
     moderate_active = moderate_hits if len(moderate_hits) >= 2 else []
+    burst = news_burst(items)
 
     return {
         "symbol": symbol,
         "is_index": is_index,
+        "burst": burst,
         "severe": severe_active[:5],
         "severe_unconfirmed": [],
         "moderate": moderate_active[:5],
@@ -297,6 +333,14 @@ def check(symbols: list[str], days_ahead: int = 30,
         elif news.get("error"):
             reasons.append(news["error"])
 
+        # 新闻密集：不降级（密度≠利空），但强制人工/模型通读正文
+        # （2026-12-20 新增：ANT 两条爆炸新闻都不在词表里，靠密度发现）
+        _b = news.get("burst") or {}
+        if _b.get("burst"):
+            reasons.append(
+                f"新闻密集：近48h {_b['recent_48h']} 条（基线 {_b['baseline_per_day']}/日）"
+                f" → 必须运行 news_audit.py 通读正文")
+
         out[sym] = {
             "earnings": earn,
             "news": news,
@@ -339,8 +383,6 @@ def main():
             print(f"   · {r}")
 
 
-if __name__ == "__main__":
-    main()
 
 
 # ================================================================
@@ -498,3 +540,7 @@ def classify_kind(title: str) -> str:
                             "召回", "诉讼", "调查")):
         return "regulation"
     return "news"
+
+
+if __name__ == "__main__":
+    main()

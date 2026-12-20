@@ -294,6 +294,7 @@ def analyze_symbol(provider, symbol: str, mkt: dict, deep: bool = False,
     if event:
         out["event_reasons"] = event.get("reasons", [])
         out["event_block_new"] = event.get("block_new", False)
+        out["event_news_burst"] = bool(((event.get("news") or {}).get("burst") or {}).get("burst"))
         base = out.get("grade", "C")
         new_grade, note = ev_mod.apply(base, event)
         if new_grade != base:
@@ -456,6 +457,10 @@ def main():
                     help="并发处理标的数（默认 4；实测 6 并发未触发限流）")
     ap.add_argument("--serial", action="store_true",
                     help="串行处理，用于调试（不并发）")
+    ap.add_argument("--news-audit", action="store_true", dest="news_audit",
+                    help="附加新闻审计（抓正文+算密度+必读清单）；单标的默认开启，多标的需显式指定")
+    ap.add_argument("--news-top", type=int, default=5, dest="news_top",
+                    help="新闻审计每个标的抓正文的条数（默认 5）")
     args = ap.parse_args()
 
     p = get_provider()
@@ -586,6 +591,11 @@ def main():
     if "event_block_new" in df.columns:
         df["事件"] = df["event_block_new"].map(lambda x: "🚫拦截" if x else "")
         df = df.drop(columns=[c for c in ("event_reasons", "event_block_new") if c in df.columns])
+    if "event_news_burst" in df.columns:
+        # 新闻密集只提示不拦：提醒模型必须去读 news_audit 的正文
+        df["新闻"] = (df["event_news_burst"].fillna(False).astype(bool)
+                      .map(lambda x: "📰密集" if x else ""))
+        df = df.drop(columns=["event_news_burst"])
     # reason 过长会撑爆终端
     if "reason" in df.columns:
         df["reason"] = df["reason"].astype(str).str.slice(0, 40)
@@ -639,6 +649,24 @@ def main():
         print("\n[同业估值]")
         for sym, note in _val_rows:
             print(f"  {sym}: {note}")
+
+    # 新闻审计（2026-12-20 新增）：把「新闻突然密集 / 价格异动」的标的的正文摆到模型面前。
+    # 背景：ANT 的两条爆炸新闻（9009 亿承诺支出、MITNC 代码级封锁）都不在标题关键词表里，
+    # 只看标题永远漏；这里直接抓正文摘录，判断仍由模型完成（写进报告「重大新闻核对」）。
+    _do_audit = args.news_audit or (len(symbols) <= 2 and not args.no_events)
+    if _do_audit:
+        try:
+            import news_audit as na_mod
+        except Exception as e:      # 审计失败不阻断主链
+            print(f"\n[新闻审计] 模块不可用：{type(e).__name__}: {e}")
+        else:
+            print("\n" + "=" * 64)
+            for sym in symbols:
+                try:
+                    print(na_mod.format_digest(na_mod.audit(sym, top=args.news_top)))
+                    print()
+                except Exception as e:
+                    print(f"[新闻审计] {sym} 失败：{type(e).__name__}: {str(e)[:80]}")
     out = BASE / "output" / "scan_latest.json"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps({"market": mkt, "rows": rows}, ensure_ascii=False,

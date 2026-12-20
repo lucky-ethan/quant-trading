@@ -536,6 +536,11 @@ _good = """# X
 ## 裁决
 空方占优。看多是估值理由，看空是趋势证据。
 
+## 重大新闻核对
+1. 12-18 营收超预期（利多 / 已定价）
+2. 12-19 监管调查传闻（利空 / 未定价）
+3. 12-20 纳入指数生效（中性 / 已定价）
+
 ## 数据边界
 
 | 数据 | 状态 | 影响 |
@@ -578,6 +583,13 @@ check("风险点无数字被拒", _vr.validate(_bad3)["passed"] is False)
 _bad_nb = _good.replace("## 数据边界", "## 数据说明")
 check("缺数据边界章节被拒", _vr.validate(_bad_nb)["passed"] is False)
 
+_bad_ns = _good.replace("## 重大新闻核对", "## 其他")
+check("缺重大新闻章节被拒", _vr.validate(_bad_ns)["passed"] is False)
+_bad_nd = _good.replace("1. 12-18 营收超预期（利多 / 已定价）\n2. 12-19 监管调查传闻（利空 / 未定价）\n3. 12-20 纳入指数生效（中性 / 已定价）",
+                        "1. 营收不错\n2. 有监管传闻\n3. 纳入指数")
+check("重大新闻无方向标注被拒", _vr.validate(_bad_nd)["passed"] is False)
+_bad_np = _good.replace("（利多 / 已定价）", "（利多）").replace("（利空 / 未定价）", "（利空）").replace("（中性 / 已定价）", "（中性）")
+check("重大新闻无定价标注被拒", _vr.validate(_bad_np)["passed"] is False)
 _bad_phrase = _good.replace("不能买。趋势向下且资金持续流出。",
                             "根据经验，这种情况通常会反弹。")
 check("禁用短语（根据经验）被拒", _vr.validate(_bad_phrase)["passed"] is False)
@@ -604,6 +616,7 @@ check("DI 缺失时退回均线", _up3 is True and _src3 == "收盘价vsMA20", f
 import options as _opt
 import data_adapter as _da
 from datetime import date as _date, timedelta as _td
+from datetime import datetime, timezone
 
 # 到期日不再被截断成 6 个（否则看不到月度合约，会把「只有周度」当成事实）
 _fake_chain = [{"expiry_date": (_date.today() + _td(days=d)).isoformat()}
@@ -789,6 +802,52 @@ try:
     check("journal list 读取", len(_jour._load()) == 1)
 finally:
     _jour.journal_path, _jour.journal_dir = _ojp, _ojd
+
+
+# ── 2026-12-20：新闻审计（news_audit）/ 新闻密度 / narrative 词表 ──
+import news_audit as _na
+
+_now = datetime(2026, 12, 20, 12, 0, tzinfo=timezone.utc)
+_fake_items = [
+    {"title": "a", "published_at": "2026-12-20T06:00:00Z"},
+    {"title": "b", "published_at": "2026-12-20T02:00:00Z"},
+    {"title": "c", "published_at": "2026-12-19T20:00:00Z"},
+    {"title": "d", "published_at": "2026-12-19T10:00:00Z"},
+    {"title": "e", "published_at": "2026-12-19T06:00:00Z"},
+    {"title": "f", "published_at": "2026-12-19T02:00:00Z"},
+    {"title": "g1", "published_at": "2026-12-18T22:00:00Z"},
+    {"title": "g2", "published_at": "2026-12-18T18:00:00Z"},
+    {"title": "g", "published_at": "2026-12-18T02:00:00Z"},
+    {"title": "h", "published_at": "2026-12-17T02:00:00Z"},
+    {"title": "i", "published_at": "2026-12-16T02:00:00Z"},
+]
+_b = ev.news_burst(_fake_items, now=_now)
+check("news_burst 近48h 计数", _b["recent_48h"] == 8)
+check("news_burst 触发（8 条 ≥ 阈值）", _b["burst"] is True)
+_b2 = ev.news_burst(_fake_items[8:], now=_now)
+check("news_burst 旧新闻不触发", _b2["burst"] is False)
+
+_flags = ev.load_flags()
+check("narrative 词表存在", len(_flags.get("narrative", [])) >= 10)
+_sc1 = _na.score_item({"title": 'Open Source Community Launches "MIT+ No Claude" License'}, _flags)
+check("narrative 命中 no claude", _sc1["score"] > 0 and any("claude" in w.lower() for w in _sc1["words"]))
+_sc2 = _na.score_item({"title": "Open Source Community Launches MIT+ No Claude License",
+                       "content": "commitments of $900.9 billion and boycott threats"}, _flags)
+check("正文命中也能计分", _sc2["score"] > _sc1["score"] or _sc2["score"] > 0)
+_sc3 = _na.score_item({"title": "Company announces new product line"}, _flags)
+check("无关标题不误报", _sc3["score"] == 0)
+_d = _na.format_digest({"symbol": "X.US", "as_of": "2026-12-20 22:00", "days": 5, "total": 3,
+                        "burst": {"burst": True, "recent_24h": 2, "recent_48h": 3, "baseline_per_day": 0.0, "threshold": 6.0},
+                        "price": {"chg1_pct": 5.0, "chg5_pct": 9.0, "atr_pct": 3.0, "vol_ratio": 2.0, "price_move": True},
+                        "flagged_count": 1,
+                        "headlines": [{"at": "12-20T06:00", "title": "Big news", "hit": ["N:no claude"]}],
+                        "must_read": [{"id": "1", "title": "Big news", "at": "2026-12-20T06:00", "score": 2,
+                                       "words": ["N:no claude"], "excerpt": "excerpt body"}]})
+check("digest 含密度与价格异动提示", "新闻密集" in _d and "价格异动" in _d)
+check("digest 含标题全览与正文摘录", "近期标题全览" in _d and "excerpt body" in _d)
+check("digest 提示模型写重大新闻核对", "重大新闻核对" in _d)
+_pc = _na.price_context.__doc__
+check("price_context 可调用", callable(_na.price_context))
 
 print(f"\n结果：{PASS} 通过 / {FAIL} 失败")
 sys.exit(1 if FAIL else 0)

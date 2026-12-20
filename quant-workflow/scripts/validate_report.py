@@ -31,6 +31,7 @@ REQUIRED_SECTIONS = {
     "证伪条件": "什么信号出现时判断失效",
     "判断有效期": "这个结论多长时间内有效（3日/1周/到下次财报）",
     "数据边界": "哪些数据有、哪些没有、因此哪些结论不能下",
+    "重大新闻": "近期影响走势的新闻核对（≥3 条，逐条标 利多/利空/中性 + 已定价/未定价）",
 }
 
 # 无依据的禁用短语（出现即判不合格）
@@ -187,6 +188,24 @@ def validate(text: str) -> dict:
             "有缺失标注" if has_gap else "全是 ✅，未承认任何缺失——不可信")
     else:
         add("数据边界章节", False, "缺失：必须列出哪些数据没有")
+
+    # 7.65) 重大新闻核对（2026-12-20 新增）
+    # 起因：ANT 报告通过了旧校验却漏掉两条能影响走势的新闻（9009 亿承诺支出、
+    # MITNC 代码级封锁）。校验器不判断新闻真假，但强制「逐条给出方向与定价状态」，
+    # 让模型必须先读过新闻才能下结论（正文来源：news_audit.py）。
+    key = next((k for k in secs if "重大新闻" in k), None)
+    if key:
+        body = secs[key]
+        n = _count_bullets(body)
+        ok_n = n >= 3 or ("无重大新闻" in body and _has_number(body))
+        add("重大新闻核对条数", ok_n, f"实测 {n} 条（要求 ≥3，或注明无重大新闻并给出核查条数）")
+        has_dir = bool(re.search(r"利多|利空|中性", body))
+        add("重大新闻标注方向", has_dir, "含利多/利空/中性" if has_dir else "缺方向标注")
+        has_priced = bool(re.search(r"已定价|未定价", body))
+        add("重大新闻标注定价状态", has_priced,
+            "含已定价/未定价" if has_priced else "缺是否已定价（已定价=涨跌已发生；未定价=还没反应）")
+    else:
+        add("重大新闻核对条数", False, "章节缺失：必须列近期能影响走势的新闻并逐条标注")
 
     # 7.6) 禁用短语（无依据信号）
     hits = [w for w in FORBIDDEN_PHRASES if w in text]

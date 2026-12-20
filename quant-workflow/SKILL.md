@@ -174,6 +174,8 @@ python3 scripts/validate_report.py report.md
 | 交易计划 | 入场 + 止损 + 移动止损 + 分批退出 + 时间止损 |
 | 风险点 | ≥1 条，**每条含具体数字** |
 | 证伪条件 | 可量测的阈值与时间窗口 |
+| 数据边界 | 逐项列 ✅/⚠️/❌ + 因此不能下什么结论 |
+| **重大新闻核对** | **≥3 条，每条标 利多/利空/中性 + 已定价/未定价**（2026-12-20 新增，防「爆炸新闻没分析出来」） |
 
 ### 为什么强制多空对辩
 
@@ -242,6 +244,10 @@ python3 scan.py --market HK --symbols 700.HK
 python3 scan.py --symbols NVDA.US --deep         # 附多周期共振
 python3 scan.py --symbols NVDA.US --options      # 附加期权 PCR（默认关闭）
 python3 scan.py --symbols NVDA.US --no-smart-money  # 跳过资金流/情绪
+
+# 新闻审计（2026-12-20 新增）：抓正文 + 密度 + 标题全览 + 必读清单
+#   单标的 scan.py 会自动附带；多标的加 --news-audit
+python3 ../quant-signals/scripts/news_audit.py --symbol NVDA.US --top 5
 ```
 
 ### 观察池（可扩展）
