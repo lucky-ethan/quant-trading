@@ -139,5 +139,25 @@ thin["turnover"] = 5e6
 check("小成交额不通过", float(thin["turnover"].tail(20).mean()) < 20_000_000)
 
 
+
+# ── journal（2026-12-20 新增）──
+import journal as _jn
+import tempfile as _tf
+check("paths.json 含 journal 目录", "journal" in _jn.load_cfg().get("dirs", {}))
+_td = Path(_tf.mkdtemp())
+_ojp, _ojd = _jn.journal_path, _jn.journal_dir
+_jn.journal_path = lambda: _td / "decisions.jsonl"
+_jn.journal_dir = lambda: _td
+try:
+    _r = _jn.add({"symbol": "NVDA.US", "direction": "long", "setup": "pullback", "horizon": 3,
+                  "entry": 100.0, "stop": 92.0, "target": 110.0})
+    check("journal.add 记录为 open", _r["status"] == "open" and _r["id"])
+    _r2 = _jn.add({"symbol": "AMD.US", "direction": "short", "setup": "breakout", "horizon": 5,
+                   "entry": 200.0, "stop": 210.0, "target": 180.0})
+    check("journal 追加两条", len(_jn._load()) == 2)
+    check("journal 未对账时 stats 为空", _jn.stats() == {})
+finally:
+    _jn.journal_path, _jn.journal_dir = _ojp, _ojd
+
 print(f"\n结果：{PASS} 通过 / {FAIL} 失败")
 sys.exit(1 if FAIL else 0)

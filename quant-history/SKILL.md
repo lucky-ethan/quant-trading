@@ -24,7 +24,7 @@
 
 **没有这个循环，每次分析都是孤立的，不会积累。**
 
-## 五个脚本
+## 六个脚本
 
 ### 1. snapshot.py — 存档
 
@@ -120,7 +120,8 @@ python3 lesson.py verify L001 --result hit --note "已验证：MU继续下跌"
 ├── snapshots/       每次特征快照（JSON + MD）
 ├── lessons/         经验条目（index.json + 每条一个 MD）
 ├── strategy-runs/   策略版本记录（预留）
-└── comparisons/     对比报告存档
+├── comparisons/     对比报告存档
+└── journal/         决策日志（每笔判断 + 到期对账）
 ```
 
 改 `config/paths.json` 的 `root` 可换位置（如 iCloud 同步目录）。
@@ -211,3 +212,22 @@ cd tests && python3 test_all.py     # 27 条断言
 
 > 单次分析告诉你「现在是什么」，历史库告诉你「上次怎么想的、对没对」。
 > **后者才是能力增长的来源。**
+
+## 6. journal.py — 决策日志 + 事后对账
+
+**回答「我上次的判断到底对不对」。** 借鉴 TradingAgents 的 reflection memory 与
+AlphaChain 的决策跟踪：做判断时就写下方向/周期/入场/止损/证伪，到期后用真实行情对账。
+
+```bash
+# 记一笔（短线/波段都行）
+python3 scripts/journal.py add --symbol NVDA.US --direction long --setup pullback \
+    --horizon 3 --entry 141.22 --stop 127.07 --target 155.37 \
+    --thesis "RSI2 超卖" --invalidation "收盘跌破 130.4"
+
+python3 scripts/journal.py list --open     # 未对账
+python3 scripts/journal.py review          # 到期自动对账：收益/相对 SPY 超额/是否触止损
+python3 scripts/journal.py stats           # 按 setup 汇总胜率/平均收益
+```
+
+与 `lesson.py` 的区别：`lesson` 是提炼出的规律，`journal` 是一笔笔原始判断。
+没有 journal，AI 只会「每次都说得有道理」而不知道自己错在哪。

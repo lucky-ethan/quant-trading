@@ -144,6 +144,7 @@ python3 -c "import events;print(events.effective_weight('2026-12-11T21:00:00Z'))
 | **退出策略**（止损/止盈/时间止损） | `references/exit-strategy.md` |
 | **趋势判断**（分层/波动率/相关性/周期） | `references/trend-forecast.md` |
 | **Gamma 挤压**（机制详解；核心规则已并入分析框架） | `references/gamma-squeeze.md` |
+| **短线操作手册**（1–5 日：RSI2 超跌反弹 / 20 日突破 / 缺口统计 / 时间止损） | `references/short-term-playbook.md` |
 
 ## 输出规范（强制）
 
@@ -219,6 +220,18 @@ python3 run_daily.py --no-events            # 跳过事件（更快）
 六、板块动量排名
 七、今日动作清单
 ```
+
+## 短线扫描（1–5 个交易日）
+
+```bash
+python3 scripts/short_scan.py --watchlist ai_semis        # 表：RSI2/ATR%/形态命中/止损/1R/2R
+python3 scripts/short_scan.py --symbols NVDA.US AMD.US --backtest   # 附 4 年命中统计
+```
+
+- 止损 1.5×ATR，时间止损 3–5 个交易日；`short_route` 只在 CRISIS（VIX>30）否决
+- 输出是「条件命中 + 参考价位」，结论按 `references/short-term-playbook.md` 写成**短线决策卡**
+  （`validate_report.py card.md --profile card` 校验）
+- 做完记进 `quant-history/scripts/journal.py`，到期自动对账（真实收益 + 相对 SPY 超额）
 
 ## 个股扫描
 

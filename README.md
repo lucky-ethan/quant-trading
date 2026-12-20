@@ -4,7 +4,7 @@
 
 不是"AI 选股神器"。这个项目最想做的事，是帮你**避免犯大错**，而不是承诺收益。
 
-[![Tests](https://img.shields.io/badge/tests-221%20passed-brightgreen)]()
+[![Tests](https://img.shields.io/badge/tests-237%20passed-brightgreen)]()
 [![Python](https://img.shields.io/badge/python-3.10%2B-blue)]()
 [![License](https://img.shields.io/badge/license-MIT-green)]()
 
@@ -18,6 +18,8 @@
 - [整体架构](#整体架构)
 - [数据分析：六维信号](#数据分析六维信号)
 - [指标体系](#指标体系)
+- [短线操作（1–5 日）](#短线操作15-日)
+- [业界 AI 股票分析怎么做的](#业界-ai-股票分析怎么做的)
 - [方法论：三层递进](#方法论三层递进)
 - [快速开始](#快速开始)
 - [噪音识别](#噪音识别)
@@ -41,7 +43,7 @@
 
 | 问题 | 这个项目的解法 |
 |---|---|
-| 不知道自己处在什么市况 | `regime.py` 用 ADX/Hurst/ER/VIX 判断趋势/震荡/危机 |
+| 不知道自己处在什么市况 | `regime.py` 用 ADX/ER/均线排列/VIX 判断趋势/震荡/危机 |
 | 一有好消息就满仓 | `kelly.py` 算凯利仓位，默认打五折 |
 | 买了之后不知道什么时候卖 | 2ATR 止损 + 回撤熔断 |
 | 数据是假的还当真 | 截断检测、覆盖率门槛、`verify.py` 校验 |
@@ -176,7 +178,7 @@ if pcr < 0.5:
 | # | 维度 | 数据源 | 脚本算 | 模型判 |
 |---|---|---|---|---|
 | 1 | **大盘环境** | SPY + QQQ 双指数 | 判 regime + 交叉验证 | 两指数分歧时看哪个 |
-| 2 | 技术面 | 日线 K 线 | ADX/Hurst/ER/均线/ATR | 趋势处于什么阶段 |
+| 2 | 技术面 | 日线 K 线 | ADX/ER/均线排列/ATR/RSI2/缺口 | 趋势处于什么阶段 |
 | 3 | **期权**（可选） | `option volume` | PCR、行权价密度 | PCR 高低的含义 |
 | 4 | **资金流** | `capital --flow` | 净流入、分时段聚合 | 背离与持续性 |
 | 5 | **事件时效** | `news` | 衰减权重 | 剩余效力如何影响定价 |
@@ -224,19 +226,19 @@ API 返回 200 但数据可能被截断。
 
 ## 指标体系
 
-项目共用到 **24 个指标**。下表的「决策」列很关键——**只有标记 ✅ 的才真正影响评级，
+项目共用到 **30+ 个指标**（2026-12 新增 10 个短线指标，见第九类）。下表的「决策」列很关键——**只有标记 ✅ 的才真正影响评级，
 其余仅作展示或参考**。
 
 ### 一、趋势类
 
 | 指标 | 含义 | 作用 | 本项目怎么用 | 决策 |
 |---|---|---|---|---|
-| **ADX(14)** | 趋势强度，不看方向。0–100，越高趋势越强 | 判断该用趋势战法还是震荡战法 | `regime.py`：**≥25 判趋势，<20 判震荡**。这是市况判定的第一权重 | ✅ |
+| **ADX(14)** | 趋势强度，不看方向。0–100，越高趋势越强 | 判断该用趋势战法还是震荡战法 | `regime.py`：**≥25 给 3 票、≥20 给 2 票、<18 震荡 2 票**（2026-12 校准：原 25/20 只占 26% 交易日） | ✅ |
 | **+DI / −DI** | 上升/下降方向指标（Wilder 体系） | 与 ADX 配合定方向 | `+DI > −DI` → TREND_UP；反之 TREND_DOWN。当前 NVDA：+14.0 / −37.1，空头完全主导 | ✅ |
 | **MA20 / MA50** | 20 / 50 日均线 | 判断价格位置与均线排列 | 用于「价格 vs 均线」的相对位置；空头排列（价 < MA20 < MA50）视为弱势确认 | ✅ |
 | **Donchian(10/20)** | 唐奇安通道：过去 N 日的最高/最低价 | 海龟战法的突破信号 | `trend.py`：**收盘价 > 20 日高点**才触发买入；10 日通道用于短周期 | ✅ |
 | **ER(10)** | Kaufman 效率比：净位移 / 总路程。0–1 | 衡量趋势的「直线程度」，避免锯齿假趋势 | `regime.py` 三票之一：ER 高说明单边流畅，ER 低说明反复震荡 | ✅ |
-| **Hurst** | 长记忆性。>0.5 有持续性，<0.5 均值回归 | 判断该做趋势还是做反转 | `regime.py`：**>0.55 判趋势，<0.45 判均值回归**。250 日窗口 | ✅ |
+| Hurst | 长记忆性。>0.5 有持续性，<0.5 均值回归 | 判断该做趋势还是做反转 | **只展示不投票**：R/S 在 250 点样本系统上偏（实测 H≤0.45 出现率 0%），等价于恒定投趋势票 | ❌ |
 | MACD | 快慢均线差值（DIF/DEA/柱） | 动量与背离 | **已计算但未参与决策**，仅在 enrich 中输出备用 | ❌ |
 
 ### 二、波动类
@@ -258,7 +260,7 @@ API 返回 200 但数据可能被截断。
 
 | 指标 | 含义 | 作用 | 本项目怎么用 | 决策 |
 |---|---|---|---|---|
-| **regime** | 市场状态：TREND_UP / TREND_DOWN / RANGE / CRISIS / NEUTRAL | **决定用哪把锤子**，是整个体系的第一道门 | 由 ADX + Hurst + ER + VIX 投票得出；TREND_DOWN 时**个股一律禁做多**，评级强制 D | ✅ |
+| **regime** | 市场状态：TREND_UP / TREND_DOWN / RANGE / CRISIS / NEUTRAL | **决定用哪把锤子**，是整个体系的第一道门 | 由 ADX + ER + 均线排列 + VIX 投票得出；TREND_DOWN 时**个股一律禁做多**，评级强制 D（短线另走 `short_route`） | ✅ |
 | **confidence** | 判定置信度 0–1 | 表示市况判断的可靠程度 | 主基准与辅助指数（SPY+QQQ）同向时 +0.03；分歧时标注「结构分化」 | ✅ |
 | **VIX** | 隐含波动率指数 | 系统性风险度量 | **>30 直接判 CRISIS**，停止一切买入；作为 regime 的一票否决项 | ✅ |
 
@@ -296,15 +298,31 @@ API 返回 200 但数据可能被截断。
 | 指标 | 含义 | 作用 | 本项目怎么用 | 决策 |
 |---|---|---|---|---|
 | **消息衰减权重** | 0.5^(t/半衰期) × 跨夜0.6 × 跨周末0.7 | 量化「消息还剩多少效力」 | 财报 24h / 政策 48h / 新闻 6h。**权重 <0.3 视为已消化，不再降级评级** | ✅ |
-| **红旗分级** | 按来源可信度分 tier 1–4 | 防假新闻误伤 | tier 1–2 单条即确认；tier 4 需 **2 条独立来源**才算确认 | ✅ |
+| **红旗分级** | severe / moderate 两级 | 防假新闻误伤 | **severe 单条罚 2 级；moderate 需 ≥2 条才罚 1 级**（2026-12 修正：原逻辑轻证据重罚、重证据不罚）。英文匹配带词边界 | ✅ |
 | PE / PB 分位 | 同业估值分位（0–100） | 判断贵贱 | **仅展示，不改评级**。原因：估值低不等于会涨 | ❌ |
 | 拥挤度 | 换手率分位 + 波动突变 | 识别「人多的地方」 | 换手 >99 分位或波动突变 >2 倍 → 仓位减半 | ✅ |
 
 ---
 
+### 九、短线类（2026-12 新增）
+
+| 指标 | 含义 | 作用 | 本项目怎么用 | 决策 |
+|---|---|---|---|---|
+| **RSI(2)** | 2 日 RSI（Connors） | 超短周期超卖/超买 | `short_term.py` pullback setup：**<10 且收盘 > MA200 且当日跌幅 <8%** | ✅ |
+| **ATR%** | ATR ÷ 收盘价 | 短线止损与「能不能做」 | >5% 高波动；>8% 减半仓或不做 | ✅ |
+| **%B** | (价−布林下轨)/(上轨−下轨) | 相对布林位置 | <0 跌破下轨（pullback 第二触发条件） | ✅ |
+| **VWAP 20 偏离** | 收盘相对 20 日成交额加权均价的偏离% | 短线过热/超跌 | 仅展示；>+8% 过热，<−8% 超跌 | ❌ |
+| **跳空回补率** | 隔夜跳空后 3 日内回补前收的比例 | 追不追跳空 | `gap_stats()` 输出；如 0.95 → 追跳空吃亏概率大 | ✅ |
+| StochRSI / MFI / CMF | 短线动能 / 量价资金流 | 辅助确认 | enrich 输出，仅展示 | ❌ |
+| Supertrend / Keltner / OBV | ATR 跟踪线 / 通道 / 能量潮 | 备用 | `indicators.py` 提供函数，未进 setup | ❌ |
+| 方差比 VR(5) | 5 日收益方差 / (5 × 1 日方差) | 趋势 vs 均值回归 | 只展示，不投票（日线均值 ~0.85，阈值需按标的校准） | ❌ |
+
+---
+
 ### 一个诚实的说明
 
-**24 个指标里，真正改变评级的只有 14 个。**
+**指标不是越多越好**——2026-12 新增 10 个短线指标，但真正进入短线 setup 判定的只有
+RSI(2)、ATR%、%B、VWAP 偏离、跳空回补率这 5 个，其余只作背景展示。
 
 其余（MACD、RSI、put_share、买卖压力、PE/PB 分位）标了 ❌，原因各不相同：
 
@@ -402,6 +420,39 @@ API 返回 200 但数据可能被截断。
 
 ---
 
+## 短线操作（1–5 日）
+
+**短线和波段用同一套方法论，但换了尺子**：止损 1.5×ATR、时间止损 3–5 个交易日、
+不被「趋势向下」一票否决（只否决 CRISIS），仓位预算更小。
+
+```bash
+python3 quant-workflow/scripts/short_scan.py --watchlist ai_semis   # 形态命中 + 止损/1R/2R
+python3 quant-workflow/scripts/short_scan.py --symbols NVDA.US --backtest  # 4 年命中统计
+```
+
+两个 setup（`quant-signals/scripts/strategies/short_term.py`）：
+
+| Setup | 条件 | 止损 | 时间止损 |
+|---|---|---|---|
+| **pullback** 超跌反弹 | 收盘>MA200 且 RSI(2)<10 或 破布林下轨 且 当日跌幅<8% | 收盘−1.5ATR，目标 1R/2R | 3 个交易日 |
+| **breakout** 突破延续 | 收盘>前 20 日高 且 量比≥1.2 且 ADX≥18 且 >MA20 | 收盘−1.5ATR，目标 1R/2R | 5 个交易日 |
+
+买卖判断仍交给模型，按 `quant-workflow/references/short-term-playbook.md` 写
+**短线决策卡**（`validate_report.py card.md --profile card` 校验）。
+`short_scan.py --backtest` 是这套短线的「诚实度测试」（近 500 日样本）：NVDA/AVGO/AMD 的
+pullback 5 日胜率 59–61%，而它们的 breakout 只有 17–26%；MU/INTC 反而 breakout 更好（55–60%）。
+**同一个形态在不同标的上结论不同，别把某一组的统计当定律**（n<20 仅作观察）。
+
+## 业界 AI 股票分析怎么做的
+
+调研了 TradingAgents / AI Hedge Fund / FinMem / FinAgent / ContestTrade / RD-Agent+Qlib /
+FactorMiner / AlphaChain 的设计，取舍记录见 [`docs/industry-practice.md`](docs/industry-practice.md)。
+
+一句话总结：**我们借的是「闭环与约束」（决策日志对账、分层输出、事件闸门、指标+因子），
+不是「更多 Agent」**——多空辩论由强制模板 + 校验器承担，成本更低。
+
+---
+
 ## 快速开始
 
 ### 前置工具
@@ -446,7 +497,7 @@ python3 quant-workflow/scripts/doctor.py
 
 ```bash
 # 测试
-cd quant-workflow/tests && python3 test_all.py     # 221 条断言（5 个 skill + history 27 条）
+cd quant-workflow/tests && python3 test_all.py     # 237 条断言（+ history 31 条）
 
 # 个股扫描
 cd ../scripts && python3 scan.py --symbols NVDA.US --market US
@@ -521,6 +572,19 @@ python3 quant-history/scripts/noise_check.py --group ai_semis
 分析 → 存快照 → 过一段对比 → 提炼经验 → 改进下次分析
         ↑                                    ↓
         └────────────────────────────────────┘
+```
+
+### 决策日志与事后对账（`journal.py`，2026-12 新增）
+
+借鉴 TradingAgents 的 reflection memory 与 AlphaChain 的决策跟踪：**判断时写下方向/周期/入场/止损/证伪，
+到期用真实行情对账**（收益、相对 SPY 超额、是否先触止损），`stats` 按 setup 汇总胜率。
+
+```bash
+python3 quant-history/scripts/journal.py add --symbol NVDA.US --direction long \
+    --setup pullback --horizon 3 --entry 141.22 --stop 127.07 --target 155.37 \
+    --thesis "RSI2 超卖" --invalidation "收盘跌破 130.4"
+python3 quant-history/scripts/journal.py review    # 到期自动对账
+python3 quant-history/scripts/journal.py stats     # 按 setup 胜率
 ```
 
 ### 历史相似性：信号出现后发生了什么
@@ -992,9 +1056,9 @@ AI：（调用 backtest.py --symbol QQQ.US --years 5）
 
 ```
 VIX > 30              → CRISIS      空仓，停止一切买入
-ADX≥25 且 +DI>−DI     → TREND_UP    海龟/动量
-ADX≥25 且 −DI>+DI     → TREND_DOWN  只做空或空仓
-ADX<20 且 Hurst<0.5   → RANGE       网格/布林带
+ADX≥25 且 +DI>−DI     → TREND_UP    海龟/动量（ADX≥25 给 3 票；20–25 给 2 票）
+ADX≥25 且 −DI>+DI     → TREND_DOWN  只做空或空仓（短线按 short_route 半仓）
+ADX<18 且 ER<0.20     → RANGE       网格/布林带
 其余                  → NEUTRAL     半仓等确认
 ```
 

@@ -693,5 +693,102 @@ _rc = _sp.run([sys.executable, "-c",
 check("research 依赖链可 import universe", _rc.returncode == 0 and _rc.stdout.strip().isdigit(),
       _rc.stderr[-120:])
 
+
+# ── 2026-12-20：短线指标 / 放宽闸门 / 短线战法 / journal / 决策卡校验 ──
+import subprocess as _sp2
+import tempfile as _tempfile
+
+_cc = completed_bars(da_get_provider().kline("SPY.US", "day", 300)) if False else None
+# 用合成数据，避免测试依赖网络
+_rng = np.random.default_rng(7)
+_n = 260
+_px = 100 * np.cumprod(1 + _rng.normal(0.0005, 0.012, _n))
+_idx = pd.date_range("2025-01-01", periods=_n, freq="B", tz="UTC")
+_syn = pd.DataFrame({"open": _px * 0.995, "high": _px * 1.01, "low": _px * 0.99,
+                     "close": _px, "volume": _rng.integers(1e6, 3e6, _n)}, index=_idx)
+_syn["turnover"] = _syn["close"] * _syn["volume"]
+
+_rsi2 = ind.rsi2(_syn["close"]).dropna()
+check("rsi2 落在 0–100", len(_rsi2) > 0 and float(_rsi2.min()) >= 0 and float(_rsi2.max()) <= 100)
+_atrp = ind.atr_percent(_syn).dropna()
+check("atr_percent > 0", len(_atrp) > 0 and float(_atrp.iloc[-1]) > 0)
+_pb = ind.bb_percent_b(_syn["close"]).dropna()
+check("bb_percent_b 有值", len(_pb) > 0)
+_mf = ind.mfi(_syn).dropna()
+check("mfi 落在 0–100", len(_mf) > 0 and float(_mf.min()) >= -0.01 and float(_mf.max()) <= 100.01)
+_cmf = ind.cmf(_syn).dropna()
+check("cmf 落在 −1~1", len(_cmf) > 0 and float(_cmf.abs().max()) <= 1.0001)
+_st = ind.supertrend(_syn)
+check("supertrend 方向为 ±1", set(_st["direction"].dropna().unique()) <= {-1.0, 1.0})
+_vratio = ind.variance_ratio(_syn["close"], 5)
+check("variance_ratio 有限正值", np.isfinite(_vratio) and _vratio > 0)
+_gap = ind.gap_stats(_syn)
+check("gap_stats 含回补率", "gap_up_fill_rate" in _gap and "mean_abs_gap_pct" in _gap)
+_e = ind.enrich(_syn)
+check("enrich 含短线列", all(c in _e.columns for c in ("rsi2", "atr_pct", "bb_pctb", "mfi14", "cmf20", "vwap_dev20")))
+
+# 市况阈值校准 + short_route
+check("ADX 强趋势阈值 20", _rg.ADX_TREND == 20.0 and _rg.ADX_RANGE == 18.0)
+_d = _rg.detect(_syn, vix=15)
+check("detect 输出 vr 字段", "vr" in _d)
+check("short_route：TREND_DOWN 允许（半仓）", _rg.short_route("TREND_DOWN")["allowed"] is True
+      and _rg.short_route("TREND_DOWN")["size_mult"] == 0.5)
+check("short_route：CRISIS 否决", _rg.short_route("CRISIS")["allowed"] is False)
+
+# 事件闸门：词边界 + 严重度不倒挂
+check("词边界：congress 不命中 Congresswoman", ev._match("Congresswoman Shares Portfolio", ["congress"]) == [])
+check("词边界：downgrade 不命中 downgrades", ev._match("Analyst downgrades Micron", ["downgrade"]) == [])
+check("词边界：10-Q 仍命中", ev._match("Nvidia 10-Q delayed", ["10-Q"]) != [])
+_mod = {"moderate": [], "severe": [], "moderate_count": 2, "severe_count": 0, "moderate_single_count": 0}
+_sev = {"moderate": [], "severe": [], "moderate_count": 0, "severe_count": 1, "moderate_single_count": 0}
+check("事件：moderate≥2 才罚 1 级", ev.apply("B", dict(_mod, penalty=ev.MODERATE_PENALTY))[0] == "C")
+check("事件：severe 单条罚 2 级", ev.apply("B", dict(_sev, penalty=ev.SEVERE_PENALTY))[0] == "D")
+check("事件：moderate 单条不降级", ev.apply("B", {"penalty": 0})[0] == "B")
+
+# 短线战法
+import strategies.short_term as _stm
+_lv = _stm.levels(_syn)
+check("levels：止损<收盘<2R", _lv["stop"] < _lv["close"] < _lv["target_2r"])
+_l = _stm.latest(_syn)
+check("latest 含 pullback/breakout", "pullback" in _l and "breakout" in _l)
+check("pullback 返回条件字典", isinstance(_l["pullback"]["conditions"], dict))
+check("breakout 返回条件字典", isinstance(_l["breakout"]["conditions"], dict))
+_ev = _stm.evaluate(_syn)
+check("evaluate 返回统计结构", "pullback" in _ev and "breakout" in _ev)
+
+# 决策卡校验
+_rc = _sp2.run([sys.executable, str(_SKILL / "scripts" / "validate_report.py"), "--profile", "card",
+                "-"], input="", capture_output=True, text=True) if False else None
+_good_card = """## 短线决策卡
+- 方向：long
+- Setup：pullback
+- 入场区间：138.00 – 141.50
+- 止损：127.07（收盘 − 1.5×ATR）
+- 目标：1R 155.37 / 2R 169.52
+- 时间止损：2026-12-24 收盘
+- 仓位：总资金 8%
+- 作废条件：收盘跌破 130.40
+- 数据边界：仅日线收盘
+"""
+check("决策卡完整通过", _vr.validate_card(_good_card)["passed"] is True)
+check("决策卡缺止损被拒", _vr.validate_card(_good_card.replace("- 止损：127.07（收盘 − 1.5×ATR）\n", ""))["passed"] is False)
+check("决策卡含糊词被拒", _vr.validate_card(_good_card + "\n感觉可能差不多")["passed"] is False)
+
+# journal：记一笔 + 统计（用临时目录，不碰真实日志）
+import importlib.util as _ilu
+_hspec = _ilu.spec_from_file_location("journal", str(_SKILL.parent / "quant-history" / "scripts" / "journal.py"))
+_jour = _ilu.module_from_spec(_hspec); _hspec.loader.exec_module(_jour)
+_tmpd = Path(_tempfile.mkdtemp())
+_ojp, _ojd = _jour.journal_path, _jour.journal_dir
+_jour.journal_path = lambda: _tmpd / "decisions.jsonl"
+_jour.journal_dir = lambda: _tmpd
+try:
+    _rec = _jour.add({"symbol": "NVDA.US", "direction": "long", "setup": "pullback",
+                      "horizon": 3, "entry": 100.0, "stop": 92.0, "target": 110.0})
+    check("journal add 写入 open", _rec["status"] == "open" and len(_jour._load()) == 1)
+    check("journal list 读取", len(_jour._load()) == 1)
+finally:
+    _jour.journal_path, _jour.journal_dir = _ojp, _ojd
+
 print(f"\n结果：{PASS} 通过 / {FAIL} 失败")
 sys.exit(1 if FAIL else 0)

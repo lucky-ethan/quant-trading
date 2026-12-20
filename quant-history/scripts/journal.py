@@ -1,0 +1,266 @@
+#!/usr/bin/env python3
+"""决策日志 + 事后对账（Journal）
+
+为什么需要：行业里做得好的 AI 股票系统都有一个闭环——
+**做出判断时就写下「标的/方向/周期/入场/止损/证伪」，到期后用真实行情对账**。
+TradingAgents 把它做成 trading_memory.md 的「反思」，AlphaChain 做成「决策跟踪与战绩榜」。
+没有这一步，AI 只会「每次都说得很有道理」，永远不知道自己错在哪。
+
+和 lesson.py 的区别：
+  lesson = 提炼出来的可复用规律（经验）；
+  journal = 一笔一笔带时间戳的原始判断，到期自动打胜率。
+
+用法：
+    # 记一笔（短线/波段都可以）
+    python3 journal.py add --symbol NVDA.US --direction long --setup pullback \
+        --horizon 5 --entry 141.22 --stop 127.07 --target 155.37 \
+        --thesis "两日 +19.4% 后 RSI2 回到 92，等回踩" --invalidation "收盘跌破 130.4"
+
+    python3 journal.py list                 # 全部
+    python3 journal.py list --open          # 未对账
+    python3 journal.py review               # 对已到期的做对账（拉真实行情）
+    python3 journal.py stats                # 按 setup 汇总胜率/平均收益/超额
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from datetime import datetime
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+HERE = Path(__file__).resolve().parent
+SKILL_ROOT = HERE.parent
+CFG_PATH = SKILL_ROOT / "config" / "paths.json"
+
+sys.path.insert(0, str(Path.home() / ".workbuddy" / "skills" / "quant-core" / "scripts"))
+try:
+    import _bootstrap as _bs
+    _bs.ensure_paths("core", Path.home() / ".workbuddy" / "skills" / "quant-core")
+except Exception:
+    pass
+
+
+def load_cfg() -> dict:
+    return json.loads(CFG_PATH.read_text(encoding="utf-8"))
+
+
+def journal_dir() -> Path:
+    cfg = load_cfg()
+    root = Path(cfg["root"]).expanduser()
+    d = root / cfg.get("dirs", {}).get("journal", "journal")
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def journal_path() -> Path:
+    return journal_dir() / "decisions.jsonl"
+
+
+def _load() -> list[dict]:
+    p = journal_path()
+    if not p.exists():
+        return []
+    out = []
+    for line in p.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            out.append(json.loads(line))
+        except json.JSONDecodeError:
+            continue
+    return out
+
+
+def _save(rows: list[dict]) -> None:
+    journal_path().write_text(
+        "\n".join(json.dumps(r, ensure_ascii=False) for r in rows) + ("\n" if rows else ""),
+        encoding="utf-8")
+
+
+def add(rec: dict) -> dict:
+    rows = _load()
+    now = datetime.now(ZoneInfo("Asia/Shanghai"))
+    rid = rec.setdefault("id", f"J{now:%Y%m%d-%H%M%S}")
+    rec.setdefault("created", now.strftime("%Y-%m-%d %H:%M"))
+    rec.setdefault("status", "open")
+    rec.setdefault("benchmark", "SPY.US")
+    for k in ("direction", "setup", "symbol", "horizon"):
+        if not rec.get(k):
+            raise ValueError(f"缺少必填字段：{k}")
+    rows.append(rec)
+    _save(rows)
+    return rec
+
+
+def _next_trading_day_index(df, start_date: str, n: int) -> int | None:
+    """从 start_date 起往后数 n 个交易日，返回该行序号（越界返回最后一个）"""
+    import pandas as pd
+    idx = [str(x)[:10] for x in df.index]
+    try:
+        s = idx.index(start_date[:10])
+    except ValueError:
+        s = sum(1 for x in idx if x < start_date[:10])
+    if s >= len(idx):
+        return None
+    return min(s + n, len(df) - 1)
+
+
+def review(today: str | None = None) -> list[dict]:
+    """对已到期的决策做对账：算收益、超额、是否先触止损/目标、胜率。"""
+    from data_adapter import completed_bars, get_provider
+
+    rows = _load()
+    p = get_provider()
+    today = today or datetime.now(ZoneInfo("Asia/Shanghai")).strftime("%Y-%m-%d")
+    kls: dict[str, "object"] = {}
+    changed = False
+    for r in rows:
+        if r.get("status") != "open":
+            continue
+        sym = r["symbol"]
+        if sym not in kls:
+            kls[sym] = completed_bars(p.kline(sym, "day", 400))
+        df = kls[sym]
+        created = str(r.get("created", ""))[:10]
+        h = int(r.get("horizon", 5))
+        # 到期判断：created 之后第 h 个交易日已经收盘
+        idx = _next_trading_day_index(df, created, h)
+        if idx is None:
+            continue
+        exit_date = str(df.index[idx])[:10]
+        if exit_date >= today:
+            continue  # 还没到期
+
+        # 入场价：有 entry 用 entry，否则用信号日收盘（当日或之后第一个交易日）
+        entry = r.get("entry")
+        if entry is None:
+            entry = float(df["close"].iloc[idx - h]) if idx - h >= 0 else None
+        if entry is None:
+            continue
+        window = df.iloc[max(0, idx - h + 1):idx + 1]
+        stop = r.get("stop")
+        target = r.get("target")
+        hit_stop = bool(stop and (window["low"].values <= float(stop)).any())
+        hit_target = bool(target and (window["high"].values >= float(target)).any())
+
+        exit_px = float(df["close"].iloc[idx])
+        sign = 1.0 if r.get("direction") == "long" else -1.0
+        ret = (exit_px / float(entry) - 1) * 100 * sign
+        # 基准同期收益
+        bench = r.get("benchmark", "SPY.US")
+        if bench not in kls:
+            try:
+                kls[bench] = completed_bars(p.kline(bench, "day", 400))
+            except Exception:
+                kls[bench] = None
+        alpha = None
+        bdf = kls.get(bench)
+        if bdf is not None:
+            bi = _next_trading_day_index(bdf, created, h)
+            b_start = _next_trading_day_index(bdf, created, 0)
+            if bi is not None and b_start is not None and b_start < len(bdf):
+                alpha = round(((1 + ret / 100) / (float(bdf["close"].iloc[bi]) / float(bdf["close"].iloc[b_start])) - 1) * 100, 2)
+
+        r.update({
+            "status": "reviewed",
+            "exit_date": exit_date,
+            "exit_px": round(exit_px, 2),
+            "ret_pct": round(ret, 2),
+            "alpha_pct": alpha,
+            "hit_stop": hit_stop,
+            "hit_target": hit_target,
+            "outcome": "win" if ret > 0 else "loss",
+        })
+        changed = True
+    if changed:
+        _save(rows)
+    return [r for r in rows if r.get("status") == "reviewed"]
+
+
+def stats() -> dict:
+    rows = _load()
+    out: dict[str, dict] = {}
+    for r in rows:
+        if r.get("status") != "reviewed":
+            continue
+        key = r.get("setup", "unknown")
+        b = out.setdefault(key, {"n": 0, "wins": 0, "ret": 0.0, "alpha": 0.0, "alpha_n": 0})
+        b["n"] += 1
+        b["wins"] += 1 if r.get("ret_pct", 0) > 0 else 0
+        b["ret"] += r.get("ret_pct", 0.0)
+        if r.get("alpha_pct") is not None:
+            b["alpha"] += r["alpha_pct"]
+            b["alpha_n"] += 1
+    for k, b in out.items():
+        b["win_rate"] = round(b["wins"] / b["n"] * 100, 1) if b["n"] else 0
+        b["avg_ret"] = round(b["ret"] / b["n"], 2) if b["n"] else 0
+        b["avg_alpha"] = round(b["alpha"] / b["alpha_n"], 2) if b["alpha_n"] else None
+    return out
+
+
+def main():
+    ap = argparse.ArgumentParser(description="决策日志 + 事后对账")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+
+    a = sub.add_parser("add", help="记一笔决策")
+    a.add_argument("--symbol", required=True)
+    a.add_argument("--direction", required=True, choices=["long", "short"])
+    a.add_argument("--setup", required=True, help="pullback / breakout / turtle / ...")
+    a.add_argument("--horizon", type=int, required=True, help="持有期（交易日）")
+    a.add_argument("--entry", type=float, default=None)
+    a.add_argument("--stop", type=float, default=None)
+    a.add_argument("--target", type=float, default=None)
+    a.add_argument("--thesis", default="")
+    a.add_argument("--invalidation", default="")
+    a.add_argument("--benchmark", default="SPY.US")
+
+    l = sub.add_parser("list", help="列出决策")
+    l.add_argument("--open", action="store_true")
+    l.add_argument("--json", action="store_true")
+
+    sub.add_parser("review", help="对到期决策做对账")
+    sub.add_parser("stats", help="按 setup 汇总")
+
+    args = ap.parse_args()
+
+    if args.cmd == "add":
+        rec = add({"symbol": args.symbol, "direction": args.direction, "setup": args.setup,
+                   "horizon": args.horizon, "entry": args.entry, "stop": args.stop,
+                   "target": args.target, "thesis": args.thesis,
+                   "invalidation": args.invalidation, "benchmark": args.benchmark})
+        print(f"已记录 {rec['id']}：{rec['symbol']} {rec['direction']} {rec['setup']} {rec['horizon']}日")
+    elif args.cmd == "list":
+        rows = _load()
+        if args.open:
+            rows = [r for r in rows if r.get("status") == "open"]
+        if args.json:
+            print(json.dumps(rows, ensure_ascii=False, indent=2))
+            return
+        for r in rows:
+            print(f"{r.get('id',''):18s} {r.get('status',''):9s} {r.get('symbol',''):9s} "
+                  f"{r.get('direction',''):5s} {r.get('setup',''):9s} h={r.get('horizon')} "
+                  f"entry={r.get('entry')} ret={r.get('ret_pct')} alpha={r.get('alpha_pct')}")
+        if not rows:
+            print("（空）")
+    elif args.cmd == "review":
+        done = review()
+        print(f"已对账 {len(done)} 笔（仅列出已完成的）")
+        for r in done:
+            print(f"  {r['id']} {r['symbol']} {r['direction']} {r['setup']} "
+                  f"ret={r.get('ret_pct')}% alpha={r.get('alpha_pct')}% {r.get('outcome')}")
+    elif args.cmd == "stats":
+        st = stats()
+        if not st:
+            print("还没有已对账的决策")
+            return
+        for k, b in st.items():
+            print(f"{k:10s} n={b['n']:>2d} 胜率 {b['win_rate']:>5.1f}% 平均 {b['avg_ret']:>6.2f}% "
+                  f"超额 {b['avg_alpha']}%")
+
+
+if __name__ == "__main__":
+    main()

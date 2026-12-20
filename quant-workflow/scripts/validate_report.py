@@ -235,10 +235,50 @@ def format_report(r: dict) -> str:
     return "\n".join(lines)
 
 
+CARD_FIELDS = {
+    "方向": r"(long|short|不做|多|空)",
+    "setup": r"(pullback|breakout|无|超跌|突破)",
+    "入场": r"入场",
+    "止损": r"(?<!时间)止损",
+    "目标": r"目标",
+    "时间止损": r"时间止损",
+    "仓位": r"仓位",
+    "作废条件": r"作废条件|证伪条件",
+    "数据边界": r"数据边界",
+}
+CARD_VAGUE = ("感觉", "看情况", "视情况", "可能吧", "差不多")
+
+
+def validate_card(text: str) -> dict:
+    """短线决策卡最小校验：字段齐全 + 含数字 + 无含糊词。"""
+    checks = []
+
+    def add(name, ok, detail):
+        checks.append({"item": name, "passed": bool(ok), "detail": detail, "weight": 1})
+
+    for name, pat in CARD_FIELDS.items():
+        add(f"字段「{name}」", bool(re.search(pat, text, re.I)), "存在" if re.search(pat, text, re.I) else "缺失")
+    add("含具体数字", _has_number(text), "含数字" if _has_number(text) else "没有任何数字")
+    vague = [w for w in CARD_VAGUE if w in text]
+    add("无含糊表述", not vague, "无" if not vague else f"出现：{'、'.join(vague)}")
+    failed = [c for c in checks if not c["passed"]]
+    total = len(checks)
+    return {
+        "passed": not failed,
+        "score": round((total - len(failed)) / total * 100) if total else 0,
+        "total": total,
+        "failed": len(failed),
+        "checks": checks,
+        "suggestions": [f"补：{c['item']}（{c['detail']}）" for c in failed],
+    }
+
+
 def main():
     ap = argparse.ArgumentParser(description="分析报告结构与质量校验")
     ap.add_argument("report", help="报告文件路径（Markdown）")
     ap.add_argument("--json", action="store_true", help="输出 JSON")
+    ap.add_argument("--profile", default="full", choices=["full", "card"],
+                    help="full=完整报告（默认）；card=短线决策卡（轻量字段校验）")
     a = ap.parse_args()
 
     p = Path(a.report)
@@ -246,7 +286,8 @@ def main():
         print(f"文件不存在：{p}", file=sys.stderr)
         return 2
 
-    r = validate(p.read_text(encoding="utf-8"))
+    text = p.read_text(encoding="utf-8")
+    r = validate_card(text) if a.profile == "card" else validate(text)
     if a.json:
         print(json.dumps(r, ensure_ascii=False, indent=2))
     else:

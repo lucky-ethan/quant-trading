@@ -28,6 +28,12 @@ import pandas as pd
 import indicators as ind
 from data_adapter import completed_bars, get_provider
 
+# 市况判定阈值（2026-12-20 校准：原 25/20/0.35/0.2 过于严苛，趋势市况仅 ~26% 交易日）
+ADX_TREND = 20.0
+ADX_RANGE = 18.0
+ER_TREND = 0.30
+ER_RANGE = 0.20
+
 
 def trend_direction(pdi, mdi, close, ma20):
     """趋势方向只能有一个依据：优先 +DI/-DI（方向性运动的定义），缺失时才退回均线。
@@ -70,24 +76,26 @@ def detect(df: pd.DataFrame, vix: float | None = None) -> dict:
 
     votes = {"trend": 0, "range": 0}
 
-    # ADX
+    # ADX（2026-12-20 校准：25/20 → 25 强趋势 3 票 / 20 趋势形成 2 票 / <18 震荡 2 票。
+    # 原设定 ADX≥25 与 ADX<20 各 2 票，去掉 Hurst 偏置后强趋势（ADX 31）只能打平，
+    # 所以给 ADX≥25 提权到 3：ADX 是方向性运动的最直接度量。）
     if adx_v >= 25:
+        votes["trend"] += 3
+    elif adx_v >= ADX_TREND:
         votes["trend"] += 2
-    elif adx_v < 20:
+    elif adx_v < ADX_RANGE:
         votes["range"] += 2
 
-    # Hurst
-    if pd.notna(h):
-        if h >= 0.55:
-            votes["trend"] += 1
-        elif h <= 0.45:
-            votes["range"] += 1
+    # Hurst：只报数、不投票。
+    # 原因：R/S 估计在 250 点样本系统上偏（实测 H≤0.45 出现率 0%），
+    # 它过去等价于恒定投「trend +1」，是偏置不是信号。
+    # 是否趋势/回归，交给 ER + 方向性运动 + 均线排列判断。
 
     # ER
     if pd.notna(er):
-        if er >= 0.35:
+        if er >= ER_TREND:
             votes["trend"] += 1
-        elif er < 0.2:
+        elif er < ER_RANGE:
             votes["range"] += 1
 
     # 均线排列
@@ -98,6 +106,9 @@ def detect(df: pd.DataFrame, vix: float | None = None) -> dict:
             votes["trend"] += 1
         else:
             votes["range"] += 1
+
+    # 方差比（只报数，不投票：日线 VR 长期均值 ~0.85，阈值需按标的校准）
+    vr = ind.variance_ratio(df["close"].tail(250), 5)
 
     # 危机优先
     if vix is not None and pd.notna(vix) and vix > 30:
@@ -110,18 +121,18 @@ def detect(df: pd.DataFrame, vix: float | None = None) -> dict:
         conf = min(0.95, 0.45 + 0.1 * votes["trend"])
         if dir_conflict:
             conf = round(max(0.35, conf - 0.15), 4)
-        reason = (f"ADX={adx_v:.1f}，Hurst={h:.2f}，ER={er:.2f}，"
+        reason = (f"ADX={adx_v:.1f}，ER={er:.2f}，"
                   f"+DI={pdi:.1f}/-DI={mdi:.1f}（方向依据：{dir_src}）→ 趋势{'向上' if direction_up else '向下'}")
         if dir_conflict:
             reason += f"；⚠️ 方向分歧：收盘价{close:.2f} 与 MA20 {ma20:.2f} 的关系与 DI 方向相反，置信度下调"
     elif votes["range"] >= 3:
         regime = "RANGE"
         conf = min(0.9, 0.45 + 0.1 * votes["range"])
-        reason = f"ADX={adx_v:.1f}<20，Hurst={h:.2f}，ER={er:.2f} → 震荡/均值回归"
+        reason = f"ADX={adx_v:.1f}<{ADX_RANGE}，ER={er:.2f} → 震荡/均值回归"
     else:
         regime = "NEUTRAL"
         conf = 0.4
-        reason = f"ADX={adx_v:.1f}，Hurst={h:.2f}，ER={er:.2f} → 信号不明确，半仓观察"
+        reason = f"ADX={adx_v:.1f}，ER={er:.2f} → 信号不明确，半仓观察"
 
     return {
         "regime": regime,
@@ -130,6 +141,7 @@ def detect(df: pd.DataFrame, vix: float | None = None) -> dict:
         "pdi": round(pdi, 2),
         "mdi": round(mdi, 2),
         "hurst": round(h, 3) if pd.notna(h) else None,
+        "vr": round(vr, 3) if pd.notna(vr) else None,
         "er": round(er, 3) if pd.notna(er) else None,
         "vix": vix,
         "close": round(close, 2),
@@ -154,6 +166,28 @@ def route(regime: str) -> dict:
                        "avoid": ["all_long"], "note": "危机：现金为王，停止一切多头"},
         "NEUTRAL":    {"primary": ["watch"], "secondary": ["microstructure"],
                        "avoid": ["leverage"], "note": "中性：半仓观察，等确认"},
+    }
+    return table.get(regime, table["NEUTRAL"])
+
+
+def short_route(regime: str) -> dict:
+    """短线（1–5 日）路由。
+
+    与波段不同：短线不被「趋势向下」一票否决——下跌趋势里存在超跌反弹和做空
+    两类短线机会，但仓位预算减半、只做确认过的信号。
+    唯一硬否决是 CRISIS（VIX>30）。
+    """
+    table = {
+        "TREND_UP":   {"allowed": True, "bias": "long", "size_mult": 1.0,
+                       "note": "顺势短线：回调买 / 突破跟"},
+        "TREND_DOWN": {"allowed": True, "bias": "short_or_bounce", "size_mult": 0.5,
+                       "note": "只做反抽/做空，半仓，不追多"},
+        "RANGE":      {"allowed": True, "bias": "both", "size_mult": 0.75,
+                       "note": "区间：高抛低吸，止损收窄"},
+        "NEUTRAL":    {"allowed": True, "bias": "both", "size_mult": 0.75,
+                       "note": "中性：等 15m/60m 共振确认再动"},
+        "CRISIS":     {"allowed": False, "bias": "cash", "size_mult": 0.0,
+                       "note": "VIX>30：停止一切短线"},
     }
     return table.get(regime, table["NEUTRAL"])
 

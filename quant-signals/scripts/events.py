@@ -149,8 +149,27 @@ def _source_tier(title: str) -> int:
 
 
 def _match(text: str, words: list[str]) -> list[str]:
+    """关键词匹配。
+
+    2026-12-20 修复：原来是纯子串匹配，产生大量误报——
+      - "congress" 命中 "Congresswoman Shares Her Portfolio"（议员八卦，与公司无关）
+      - "downgrade" 命中 "Wells Fargo Bullish on Broadcom…Downgrades [另一家]"
+      - "probe" 命中 "Foxconn helps probe into theft of Nvidia chips"（这是查第三方）
+    现在英文词要求词边界（前后不能是字母），中文仍按子串。
+    仍然无法判断「主语是不是这家公司」——那一步交给模型，见 references/analysis-framework.md。
+    """
     low = text.lower()
-    return [w for w in words if w.lower() in low]
+    hits = []
+    for w in words:
+        wl = w.lower().strip()
+        if not wl:
+            continue
+        if wl.isascii():
+            if re.search(r"(?<![a-z0-9])" + re.escape(wl) + r"(?![a-z0-9])", low):
+                hits.append(w)
+        elif wl in low:
+            hits.append(w)
+    return hits
 
 
 def scan_news(symbol: str, count: int = 20, days: int = 7) -> dict:
@@ -210,21 +229,25 @@ def scan_news(symbol: str, count: int = 20, days: int = 7) -> dict:
     severe_hits = [h for h in severe_hits if h.get("weight", 1.0) >= DECAY_FLOOR]
     moderate_hits = [h for h in moderate_hits if h.get("weight", 1.0) >= DECAY_FLOOR]
 
-    # 可信度加权：三级/四级来源的红旗需要至少 2 条独立来源才升级为"确认红旗"
-    confirmed = [h for h in severe_hits if h.get("tier", 3) <= 2]
-    unconfirmed = [h for h in severe_hits if h.get("tier", 3) > 2]
-    if not confirmed and len(unconfirmed) >= 2:
-        confirmed = unconfirmed        # 多家低可信来源 → 视为确认
+    # 2026-12-20 修正「严重度倒挂」：
+    # 原来 severe 要「tier≤2 来源」或「2 条独立来源」才生效，但新闻接口没有来源字段
+    # （只有 id/title/url/published_at），tier 从标题文本猜 → 永远=3 → 单条 severe 永远不触发；
+    # 而 moderate 单条任意来源就直接罚 1 级。等于轻证据重罚、重证据不罚。
+    # 现在：severe 单条即生效（罚 2 级）；moderate 需 ≥2 条才生效（罚 1 级），单条只记录不降级。
+    severe_active = severe_hits
+    moderate_active = moderate_hits if len(moderate_hits) >= 2 else []
 
     return {
         "symbol": symbol,
         "is_index": is_index,
-        "severe": (confirmed or [])[:5],
-        "severe_unconfirmed": ([] if confirmed else unconfirmed)[:5],
-        "moderate": moderate_hits[:5],
-        "severe_count": len(confirmed or []),
-        "severe_unconfirmed_count": 0 if confirmed else len(unconfirmed),
-        "moderate_count": len(moderate_hits),
+        "severe": severe_active[:5],
+        "severe_unconfirmed": [],
+        "moderate": moderate_active[:5],
+        "moderate_all": moderate_hits[:5],
+        "severe_count": len(severe_active),
+        "severe_unconfirmed_count": 0,
+        "moderate_count": len(moderate_active),
+        "moderate_single_count": len(moderate_hits) - len(moderate_active),
         "stale_count": len(stale),
         "stale_titles": [h["title"][:60] for h in stale[:3]],
     }
@@ -269,6 +292,8 @@ def check(symbols: list[str], days_ahead: int = 30,
             penalty = max(penalty, MODERATE_PENALTY)
             reasons.append(f"关注级新闻 {news['moderate_count']} 条："
                            + "；".join(h["title"][:40] for h in news["moderate"][:2]))
+        elif news.get("moderate_single_count", 0) > 0:
+            reasons.append(f"关注级新闻 {news['moderate_single_count']} 条（单条不降级，需≥2条）")
         elif news.get("error"):
             reasons.append(news["error"])
 
