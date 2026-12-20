@@ -60,12 +60,51 @@ def _parse_ts(v) -> datetime | None:
         return None
 
 
+_SIG_WORDS = re.compile(
+    r"(billion|million|trillion|commit|committed|netback|loss|revenue|guidance|debt|"
+    r"downgrade|ban|block|restrict|boycott|license|layoff|recall|investigat|probe|resign)", re.I)
+
+
 def _clean(text: str, limit: int = 420) -> str:
     """去掉 markdown 图片/链接，压平空白，截断。"""
     t = re.sub(r"!\[[^\]]*\]\([^)]*\)", "", str(text or ""))
     t = re.sub(r"https?://\S+", "", t)
     t = re.sub(r"\s+", " ", t).strip()
     return t[:limit] + ("…" if len(t) > limit else "")
+
+
+def _excerpt(text: str, limit: int = 420) -> str:
+    """带数字/信号词的句子优先的摘录。
+
+    纯截前 N 字会漏掉正文后半段的炸弹（例：ANT 的 9009 亿承诺支出在正文 ~1300 字处）。
+    做法：首句 + 按「含数字 / 含 billion 等信号词」挑出的句子，拼到 limit。
+    """
+    t = re.sub(r"!\[[^\]]*\]\([^)]*\)", "", str(text or ""))
+    t = re.sub(r"https?://\S+", "", t)
+    t = re.sub(r"[*#`>]+", "", t)
+    t = re.sub(r"\s+", " ", t).strip()
+    if len(t) <= limit:
+        return t
+    sents = [s.strip() for s in re.split(r"(?<=[.!?。！？])\s+", t) if s.strip()]
+    head = sents[0][:160] if sents else t[:160]
+    rest = sents[1:]
+
+    def _score(s: str) -> int:
+        return (min(len(re.findall(r"\d+(?:\.\d+)?", s)), 4)
+                + 2 * len(_SIG_WORDS.findall(s))
+                + (2 if re.search(r"\$\s*\d", s) else 0))
+
+    picked, used = [head], len(head)
+    for s in sorted(rest, key=_score, reverse=True):
+        if _score(s) == 0 or used >= limit - 40:
+            continue
+        part = s[: max(80, limit - used)]
+        picked.append(part)
+        used += len(part)
+        if used >= limit - 40:
+            break
+    out = " … ".join(picked)
+    return out[:limit] + ("…" if len(t) > len(out) else "")
 
 
 # ---------------------------------------------------------------- 取数
@@ -103,9 +142,9 @@ def _save_cache(cache: dict) -> None:
         pass
 
 
-def fetch_bodies(items: list[dict], top: int = 5, workers: int = 4) -> list[dict]:
-    """给前 top 条补上正文 content（带磁盘缓存，并发取）。"""
-    ids = [str(it.get("id")) for it in items[:top] if it.get("id")]
+def fetch_bodies(items: list[dict], ids: list[str], workers: int = 4) -> list[dict]:
+    """给指定 id 的新闻补上正文 content（带磁盘缓存，并发取）。"""
+    ids = [str(i) for i in ids if i]
     with _CACHE_LOCK:
         cache = _load_cache()
     need = [i for i in ids if i not in cache]
@@ -124,11 +163,8 @@ def fetch_bodies(items: list[dict], top: int = 5, workers: int = 4) -> list[dict
             cache = dict(list(cache.items())[-CACHE_MAX:])
         with _CACHE_LOCK:
             _save_cache(cache)
-    for it in items[:top]:
+    for it in items:
         it["content"] = (cache.get(str(it.get("id")), {}) or {}).get("content", "")
-    # 前面没取正文的条目标记空
-    for it in items[top:]:
-        it.setdefault("content", "")
     return items
 
 
@@ -187,9 +223,17 @@ def price_context(symbol: str, provider=None) -> dict:
 def audit(symbol: str, top: int = 5, days: int = 5,
           with_body: bool = True, excerpt: int = 420, list_max: int = 30) -> dict:
     items = fetch_news(symbol, count=40, days=days)
-    if with_body and items:
-        items = fetch_bodies(items, top=top)
     flags = ev_mod.load_flags()
+    if with_body and items:
+        # 先按标题粗筛：要抓正文的 = 最新 top 条 + 标题命中关键词的（最多多抓 4 条）
+        for it in items:
+            it["_score"] = score_item(it, flags)
+        ids: list[str] = []
+        for it in items[:top] + [x for x in items if x["_score"]["score"] > 0]:
+            i = str(it.get("id") or "")
+            if i and i not in ids:
+                ids.append(i)
+        fetch_bodies(items, ids[: top + 4])
     for it in items:
         it["_score"] = score_item(it, flags)
 
@@ -225,7 +269,7 @@ def audit(symbol: str, top: int = 5, days: int = 5,
             "at": str(it.get("published_at") or "")[:16],
             "score": it["_score"]["score"],
             "words": it["_score"]["words"],
-            "excerpt": _clean(it.get("content", ""), excerpt),
+            "excerpt": _excerpt(it.get("content", ""), excerpt),
         } for it in must],
     }
 
