@@ -1,0 +1,112 @@
+"""短线仓位计算（固定风险法 + 预算/单票上限 + 波动率系数）
+
+口径（与 references/short-term-playbook.md 一致）：
+  短线预算     = 权益 × 20%
+  单笔风险     = 权益 × 0.5%      （止损被打到就亏这么多）
+  单票上限     = 权益 × 8%
+  市况乘数     = regime.short_route()["size_mult"] （TREND_UP 1.0 / RANGE·NEUTRAL 0.75 / DOWN 0.5 / CRISIS 0）
+  波动率系数   = kelly.volatility_factor(VIX)        （VIX 越高仓位越小）
+  股数 = floor(风险金额 / (入场 − 止损))，再用单票上限与剩余预算封顶
+
+返回的 capped_by 会写明到底被哪条约束卡住——实盘下单前要能解释每一股。
+"""
+from __future__ import annotations
+
+import math
+
+try:                                  # 供 short_daily 等外部直接取用
+    from kelly import volatility_factor
+except Exception:                     # pragma: no cover
+    def volatility_factor(vix):       # 与 kelly.volatility_factor 同口径的降级实现
+        if vix is None:
+            return 1.0
+        if vix < 15:
+            return 1.0
+        if vix < 20:
+            return 0.9
+        if vix < 25:
+            return 0.75
+        if vix < 30:
+            return 0.5
+        return 0.3
+
+
+def short_size(equity: float, entry: float, stop: float, *,
+               budget_pct: float = 0.20,
+               risk_pct: float = 0.005,
+               single_cap_pct: float = 0.08,
+               size_mult: float = 1.0,
+               vix: float | None = None,
+               used_budget: float = 0.0,
+               cash: float | None = None,
+               open_positions: int = 0,
+               max_positions: int = 5) -> dict:
+    """算出一笔短线做多的股数。不满足任何一条 → shares=0 并给出 reject 原因。"""
+    out = {"shares": 0, "notional": 0.0, "notional_pct": 0.0,
+           "risk_pct_actual": 0.0, "capped_by": [], "reject": ""}
+    if equity <= 0:
+        out["reject"] = "权益未知/为 0（先在 portfolio.py --set-cash 或传 --equity）"
+        return out
+    if entry <= 0 or stop <= 0 or stop >= entry:
+        out["reject"] = "入场价必须高于止损价"
+        return out
+    if size_mult <= 0:
+        out["reject"] = "市况乘数为 0（CRISIS 禁止开仓）"
+        return out
+    if open_positions >= max_positions:
+        out["reject"] = f"短线持仓已达上限 {max_positions} 笔"
+        return out
+
+    vf = volatility_factor(vix)
+    eff = size_mult * vf
+    per_share_risk = entry - stop
+    risk_amt = equity * risk_pct * eff
+    by_risk = int(math.floor(risk_amt / per_share_risk))
+
+    single_cap_amt = equity * single_cap_pct
+    by_single = int(math.floor(single_cap_amt / entry))
+
+    budget_left = max(0.0, equity * budget_pct * size_mult - used_budget)
+    by_budget = int(math.floor(budget_left / entry))
+
+    # 现金约束：没有现金就买不了（portfolio.json 的 cash 为 0 时不能凭空下单）
+    by_cash = int(math.floor(cash / entry)) if cash is not None else None
+
+    shares = min([x for x in (by_risk, by_single, by_budget, by_cash) if x is not None])
+    min_lot = False
+    if shares <= 0:
+        # 小账户/高价股：按风险预算算出 0 股，但 1 股的市值仍在单票上限与预算内 → 允许买 1 股
+        # （否则「0.5% 风险 + 高股价」会让小账户永远买不了任何票）。实际风险比例在返回里写清。
+        if by_single >= 1 and by_budget >= 1 and by_risk < 1 and (by_cash is None or by_cash >= 1):
+            shares = 1
+            min_lot = True
+        else:
+            out["reject"] = (f"算出来 0 股：by_risk={by_risk} by_single={by_single} "
+                             f"by_budget={by_budget}"
+                             + (f" by_cash={by_cash}" if by_cash is not None else "")
+                             + "（预算/现金不足或止损太宽）")
+            return out
+
+    if shares == by_budget and by_budget < by_risk and by_budget < by_single:
+        out["capped_by"].append("短线预算")
+    if shares == by_single and by_single < by_risk:
+        out["capped_by"].append("单票上限")
+    if min_lot:
+        out["capped_by"].append("最小1股（风险略超单笔预算）")
+    elif shares == by_risk:
+        out["capped_by"].append("单笔风险")
+    if by_cash is not None and shares == by_cash and by_cash < min(by_risk, by_single, by_budget):
+        out["capped_by"].append("可用现金")
+
+    notional = shares * entry
+    out.update({
+        "shares": int(shares),
+        "notional": round(notional, 2),
+        "notional_pct": round(notional / equity * 100, 2),
+        "risk_amount": round(shares * per_share_risk, 2),
+        "risk_pct_actual": round(shares * per_share_risk / equity * 100, 3),
+        "effective_mult": round(eff, 3),
+        "vol_factor": vf,
+        "budget_left": round(budget_left, 2),
+    })
+    return out

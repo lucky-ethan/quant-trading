@@ -56,7 +56,9 @@ def rotation(panel: pd.DataFrame, lookback: int = 20, top_n: int = 3,
             score = (hist.iloc[-1] / hist.iloc[-1 - lookback] - 1).dropna()
             if ma_filter and len(hist) >= ma_filter:
                 ma = hist.tail(ma_filter).mean()
-                score = score[hist.iloc[-1] > ma.reindex(score.index)]
+                # 用 reindex 对齐：宽池子里有新股/停牌列，hist.iloc[-1] 与 score 的索引可能不一致
+                last_px = hist.iloc[-1].reindex(score.index)
+                score = score[last_px > ma.reindex(score.index)]
             picks = list(score.sort_values(ascending=False).head(top_n).index)
 
             total = cash + sum(sh * px.get(s, 0.0) for s, sh in shares.items() if s in px.index)

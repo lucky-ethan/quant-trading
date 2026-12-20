@@ -1,0 +1,27 @@
+{
+  "_readme": [
+    "短线 setup 的「是否通过验证」门控。short_daily 只会为 enabled=true 的 setup 生成计划。",
+    "数据来源：quant-research/scripts/short_edge_study.py（P0 事件研究，2026-12-20）",
+    "通过门槛：n>=30 且 5 日胜率>=55% 且 平均收益>0（成本=2×10bp + 2×0.10ATR，事件按5日去重）",
+    "改这里即可启停；但先看 studies 目录里的研究结论，别拍脑袋打开。"
+  ],
+  "updated": "2026-12-20",
+  "study": "~/work/AI量化/策略研究/短线优势研究-20261220.md",
+  "edges": {
+    "pullback": {
+      "enabled": false,
+      "n": 309, "win_rate": 45.3, "mean": -0.08,
+      "note": "去重 + ATR 成本后未通过（此前 60% 胜率是未去重/固定 10bp 的虚高值）"
+    },
+    "breakout": {
+      "enabled": false,
+      "n": 199, "win_rate": 43.7, "mean": 0.02,
+      "note": "未通过；高波动票上尤其差"
+    },
+    "pead_mega": {
+      "enabled": false,
+      "n": 64, "win_rate": 59.0, "mean": 1.61,
+      "note": "观察中：事后分组（mega_tech beat 的 5 日超额），且未扣成本（约 -0.6~0.8%）；未实现为 setup"
+    }
+  }
+}

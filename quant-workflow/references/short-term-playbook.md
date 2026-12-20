@@ -1,5 +1,13 @@
 # 短线操作手册（持有 1–5 个交易日）
 
+> **⚠️ 2026-12-20 实测结论：本手册里的 setup 目前全部未通过验证，`config/short_edges.json` 已全部 `enabled=false`。**
+> 用「去重 + 真实成本（2×10bp + 0.10×ATR）+ 分年/分标的」重测：
+> pullback n=309 胜率 45.3% 均值 −0.08%；breakout n=199 胜率 43.7% 均值 +0.02%；
+> gap 无稳定优势；PEAD 全样本 5 日超额 +0.55%、胜率 51.8%。
+> `short_daily.py` 因此不再产出可执行计划（只输出观察清单），`short_scan.py` 仅作形态扫描。
+> 复现：`python3 quant-research/scripts/short_edge_study.py --watchlist all`；
+> 本手册保留作为「如果数据条件变了，该怎么设计短线」的规范说明，**不要当可执行策略直接用**。
+
 > 适用：`short_scan.py --watchlist <组>` 输出的「条件命中 + 参考价位」之后，
 > 由模型按本手册写决策卡（模板见 `output-template.md` 的「短线决策卡」）。
 >
@@ -123,3 +131,18 @@ python3 quant-history/scripts/journal.py add \
 到期后跑 `journal.py review` 自动对账（真实收益 + 相对 SPY 超额），
 `journal.py stats` 看每个 setup 的胜率——这就是「AI 自己复盘」的数据来源。
 经验提炼到 `lesson.py`，原始判断留在 `journal.py`。
+
+---
+
+## 八、相关脚本（2026-12-20 增补）
+
+| 脚本 | 作用 | 现状 |
+|---|---|---|
+| `quant-workflow/scripts/short_scan.py` | 形态扫描 + 跳空统计 + `--backtest` | 观察用 |
+| `quant-workflow/scripts/short_daily.py` | 每日计划：形态 → 仓位 → 决策卡；`--record` 记入 journal | 受 `config/short_edges.json` 门控，目前不出计划 |
+| `quant-workflow/scripts/short_monitor.py` | 读 journal 的未平短线记录 → 止损/止盈/时间止损提示（不下单） | 可用 |
+| `quant-portfolio/scripts/sizing.py` | 固定风险法仓位（预算/单票/现金/波动率乘数） | 可用 |
+| `quant-research/scripts/short_edge_study.py` | 三候选事件研究（PEAD/pullback/breakout/gap） | 研究结论来源 |
+| `quant-research/scripts/swing_edge_study.py` | 波段同尺检验（海龟/动量轮动，多池子） | 研究结论来源 |
+
+现金/权益**不是必填**：不给只输出仓位比例公式，给了才算股数与现金上限。

@@ -214,6 +214,8 @@ def main():
     a.add_argument("--entry", type=float, default=None)
     a.add_argument("--stop", type=float, default=None)
     a.add_argument("--target", type=float, default=None)
+    a.add_argument("--target-1r", type=float, default=None, dest="target_1r")
+    a.add_argument("--shares", type=int, default=None)
     a.add_argument("--thesis", default="")
     a.add_argument("--invalidation", default="")
     a.add_argument("--benchmark", default="SPY.US")
@@ -230,7 +232,8 @@ def main():
     if args.cmd == "add":
         rec = add({"symbol": args.symbol, "direction": args.direction, "setup": args.setup,
                    "horizon": args.horizon, "entry": args.entry, "stop": args.stop,
-                   "target": args.target, "thesis": args.thesis,
+                   "target": args.target, "target_1r": args.target_1r,
+                   "shares": args.shares, "thesis": args.thesis,
                    "invalidation": args.invalidation, "benchmark": args.benchmark})
         print(f"已记录 {rec['id']}：{rec['symbol']} {rec['direction']} {rec['setup']} {rec['horizon']}日")
     elif args.cmd == "list":

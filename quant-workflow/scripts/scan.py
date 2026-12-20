@@ -437,7 +437,7 @@ def main():
     ap.add_argument("--universe", default="core", choices=["core", "sector", "defensive"])
     ap.add_argument("--watchlist", default=None,
                     help="观察池分组：all / ai_semis / mega_tech / high_beta")
-    ap.add_argument("--mode", default="signal", choices=["signal", "momentum", "chan"])
+    ap.add_argument("--mode", default="signal", choices=["signal", "momentum", "chan", "short"])
     ap.add_argument("--symbol", default="NVDA.US", help="chan 模式用")
     ap.add_argument("--market", default="US", choices=["US", "CN", "HK"],
                     help="市场（US/CN/HK），决定基准指数与闸门")
@@ -501,6 +501,29 @@ def main():
             print(f"[观察池] {args.watchlist}：{len(symbols)} 个标的", flush=True)
     else:
         symbols = args.symbols or load_universe(args.universe)
+
+    if args.mode == "short":
+        from strategies import short_term as stm
+        route = rg.short_route(mkt["regime"])
+        print(f"[短线路由] allowed={route['allowed']} 方向={route['bias']} "
+              f"乘数={route['size_mult']} —— {route['note']}", flush=True)
+        print(f"{'symbol':9s} {'close':>8s} {'rsi2':>5s} {'atr%':>5s} {'p':>2s} {'b':>2s} "
+              f"{'setup':>9s} {'stop':>8s} {'1R':>8s} {'2R':>8s}")
+        for sym in symbols:
+            try:
+                r = stm.latest(completed_bars(p.kline(sym, "day", 500)))
+            except Exception as e:
+                print(f"{sym:9s} ERROR {type(e).__name__}: {str(e)[:50]}")
+                continue
+            lv = r["levels"]
+            setup = ("pullback" if r["pullback"]["hit"]
+                     else ("breakout" if r["breakout"]["hit"] else "-"))
+            print(f"{sym:9s} {r['close']:>8.2f} {r['pullback']['rsi2'] or 0:>5.0f} "
+                  f"{r['atr_pct'] or 0:>5.1f} {r['pullback']['score']:>2d} {r['breakout']['score']:>2d} "
+                  f"{setup:>9s} {str(lv.get('stop')):>8s} {str(lv.get('target_1r')):>8s} "
+                  f"{str(lv.get('target_2r')):>8s}")
+        print("\n短线实盘：python3 short_daily.py --watchlist <组>（预览）→ --execute <确认码>")
+        return
 
     # 事件闸门（批量，先统一取财报日历）
     evs = {}

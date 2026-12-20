@@ -452,3 +452,24 @@ if __name__ == "__main__":
     print("provider:", p.name)
     print(p.kline("NVDA.US", "day", 5)[["close"]].to_string())
     print(p.quote(["NVDA.US", "SPY.US", ".VIX.US"]))
+
+def trading_days(market: str = "US", start: str | None = None,
+                 end: str | None = None, cli: str = "longbridge") -> dict:
+    """交易日历（含半日市）。失败返回 {}，调用方自行降级。
+
+    返回：{"trading_days": [...], "half_trading_days": [...]}
+    """
+    from datetime import date, timedelta
+    start = start or date.today().isoformat()
+    end = end or (date.today() + timedelta(days=30)).isoformat()
+    # 注意：CLI 一次最多查询约 35 天，超过会报 301600 too many query days → 返回 {}
+    cmd = [cli, "trading", "days", market, "--start", start, "--end", end,
+           "--format", "json"]
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=20)
+        if r.returncode != 0:
+            return {}
+        data = json.loads((r.stdout or "").strip() or "{}")
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
