@@ -729,6 +729,8 @@ python3 quant-history/scripts/lesson.py add "存储周期见顶特征" \
 
 📄 **[`examples/nvda-report-20261213.md`](examples/nvda-report-20261213.md)**
 
+📄 **[`examples/ant-report-20261220.md`](examples/ant-report-20261220.md)** —— 新版示例：含「重大新闻核对」章节、`news_audit.py` 输出与 12-24 145 Put 专项评估（校验 28/28 项）。
+
 它展示了 `output-template.md` 要求的全部八个部分：
 
 | 部分 | 作用 |
