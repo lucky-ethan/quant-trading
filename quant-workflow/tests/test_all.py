@@ -539,7 +539,7 @@ _good = """# X
 ## 重大新闻核对
 1. 12-18 营收超预期（利多 / 已定价）
 2. 12-19 监管调查传闻（利空 / 未定价）
-3. 12-20 纳入指数生效（中性 / 已定价）
+3. 12-20 纳入指数生效（中性 / 已定价；短期卖事实、长期中性偏多）
 
 ## 数据边界
 
@@ -585,10 +585,12 @@ check("缺数据边界章节被拒", _vr.validate(_bad_nb)["passed"] is False)
 
 _bad_ns = _good.replace("## 重大新闻核对", "## 其他")
 check("缺重大新闻章节被拒", _vr.validate(_bad_ns)["passed"] is False)
-_bad_nd = _good.replace("1. 12-18 营收超预期（利多 / 已定价）\n2. 12-19 监管调查传闻（利空 / 未定价）\n3. 12-20 纳入指数生效（中性 / 已定价）",
+_bad_nd = _good.replace("1. 12-18 营收超预期（利多 / 已定价）\n2. 12-19 监管调查传闻（利空 / 未定价）\n3. 12-20 纳入指数生效（中性 / 已定价；短期卖事实、长期中性偏多）",
                         "1. 营收不错\n2. 有监管传闻\n3. 纳入指数")
 check("重大新闻无方向标注被拒", _vr.validate(_bad_nd)["passed"] is False)
-_bad_np = _good.replace("（利多 / 已定价）", "（利多）").replace("（利空 / 未定价）", "（利空）").replace("（中性 / 已定价）", "（中性）")
+_bad_tl = _good.replace("（中性 / 已定价；短期卖事实、长期中性偏多）", "（中性 / 已定价）")
+check("指数事件缺短期/长期被拒", _vr.validate(_bad_tl)["passed"] is False)
+_bad_np = _good.replace("（利多 / 已定价）", "（利多）").replace("（利空 / 未定价）", "（利空）").replace("（中性 / 已定价；短期卖事实、长期中性偏多）", "（中性）")
 check("重大新闻无定价标注被拒", _vr.validate(_bad_np)["passed"] is False)
 _bad_phrase = _good.replace("不能买。趋势向下且资金持续流出。",
                             "根据经验，这种情况通常会反弹。")
@@ -848,6 +850,29 @@ check("digest 含标题全览与正文摘录", "近期标题全览" in _d and "e
 check("digest 提示模型写重大新闻核对", "重大新闻核对" in _d)
 _pc = _na.price_context.__doc__
 check("price_context 可调用", callable(_na.price_context))
+
+
+# ── 2026-12-21：指数纳入 / 被动买盘事件 ──
+_sc_idx = _na.score_item({"title": "Anthropic Joins the Nasdaq-100 on Monday"}, _flags)
+check("index_event 命中纳斯达克100", _sc_idx["score"] > 0 and any(w.startswith("I:") for w in _sc_idx["words"]))
+_hints = _na.extract_passive_flow("JPMorgan estimates about $18.7 billion in passive fund inflows on inclusion.")
+check("被动买盘金额提取 $18.7B", any(abs(h["usd_bn"] - 18.7) < 0.01 for h in _hints))
+_hints2 = _na.extract_passive_flow("The company bought $68.3 million of bitcoin this week.")
+check("非被动句不提取", _hints2 == [])
+check("events 的 index_event 词表可命中",
+      len(ev._match("Anthropic Joins the Nasdaq-100 on Monday", _flags.get("index_event", []))) > 0)
+_d2 = _na.format_digest({
+    "symbol": "X.US", "as_of": "2026-12-21 22:00", "days": 5, "total": 3,
+    "burst": {"burst": False, "recent_24h": 1, "recent_48h": 2, "baseline_per_day": 2.0, "threshold": 8.0},
+    "price": {"chg1_pct": -8.0, "chg5_pct": 10.0, "atr_pct": 7.0, "vol_ratio": 2.0, "price_move": True},
+    "flagged_count": 1,
+    "index_events": [{"at": "2026-12-21T14:00", "title": "Anthropic Joins the Nasdaq-100", "words": ["nasdaq-100"]}],
+    "passive_flow_hints": [{"usd_bn": 18.7, "text": "$18.7 billion in passive fund inflows", "title": "t"}],
+    "headlines": [{"at": "12-21T14:00", "title": "Anthropic Joins the Nasdaq-100", "hit": ["I:nasdaq-100"]}],
+    "must_read": [{"id": "1", "title": "Anthropic Joins the Nasdaq-100", "at": "2026-12-21T14:00", "score": 2,
+                   "words": ["I:nasdaq-100"], "excerpt": "excerpt body"}],
+})
+check("digest 输出指数事件与被动买盘线索", "指数事件线索" in _d2 and "$18.7B" in _d2 and "短期" in _d2)
 
 print(f"\n结果：{PASS} 通过 / {FAIL} 失败")
 sys.exit(1 if FAIL else 0)

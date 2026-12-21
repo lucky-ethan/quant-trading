@@ -207,6 +207,17 @@ def validate(text: str) -> dict:
     else:
         add("重大新闻核对条数", False, "章节缺失：必须列近期能影响走势的新闻并逐条标注")
 
+    # 7.66) 指数纳入/被动买盘事件：必须同时写「短期」与「长期」（2026-12-21 新增）
+    # 起因：ANT 入纳指触发 187 亿被动买盘——短期是「已定价的一次性买盘」（容易卖事实），
+    # 长期只是中性偏多的所有权结构变化；只写「利多」不讲时间维度会误导。
+    _mk = next((k for k in secs if "重大新闻" in k), None)
+    if _mk:
+        _mb = secs[_mk]
+        if re.search(r"纳指|纳斯达克|指数纳入|纳入.{0,6}指数|被动买盘|被动资金|被动流入|指数基金|指数调整", _mb):
+            ok_tl = ("短期" in _mb) and ("长期" in _mb)
+            add("指数事件区分短期/长期", ok_tl,
+                "短期/长期都有" if ok_tl else "提到指数事件，但缺「短期 vs 长期」的区分")
+
     # 7.6) 禁用短语（无依据信号）
     hits = [w for w in FORBIDDEN_PHRASES if w in text]
     add("无依据表述", len(hits) == 0,

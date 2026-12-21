@@ -223,6 +223,7 @@ def scan_news(symbol: str, count: int = 40, days: int = 7) -> dict:
     cutoff = datetime.now(ZoneInfo("UTC")) - timedelta(days=days)
     severe_hits: list[dict] = []
     moderate_hits: list[dict] = []
+    index_hits: list[dict] = []
 
     for it in items:
         title = str(it.get("title") or "")
@@ -242,6 +243,7 @@ def scan_news(symbol: str, count: int = 40, days: int = 7) -> dict:
 
         s = _match(title, flags.get("severe", []))
         m = _match(title, flags.get("moderate", []))
+        ie = _match(title, flags.get("index_event", []))
         # 时效衰减：隔夜后消息作用显著下降（夜盘已消化）
         try:
             w = effective_weight(pub, kind=classify_kind(title))
@@ -255,6 +257,8 @@ def scan_news(symbol: str, count: int = 40, days: int = 7) -> dict:
             tier = _source_tier(title)
             moderate_hits.append({"title": title[:110], "words": m, "at": pub[:16],
                                   "tier": tier, "weight": round(w, 3)})
+        if ie:
+            index_hits.append({"title": title[:110], "words": ie, "at": pub[:16]})
 
     # 时效过滤：权重 < 0.30 视为「已被市场消化」，不再作为降级依据
     DECAY_FLOOR = 0.30
@@ -284,6 +288,8 @@ def scan_news(symbol: str, count: int = 40, days: int = 7) -> dict:
         "severe_unconfirmed_count": 0,
         "moderate_count": len(moderate_active),
         "moderate_single_count": len(moderate_hits) - len(moderate_active),
+        "index_events": index_hits[:5],
+        "index_event_count": len(index_hits),
         "stale_count": len(stale),
         "stale_titles": [h["title"][:60] for h in stale[:3]],
     }
@@ -340,6 +346,13 @@ def check(symbols: list[str], days_ahead: int = 30,
             reasons.append(
                 f"新闻密集：近48h {_b['recent_48h']} 条（基线 {_b['baseline_per_day']}/日）"
                 f" → 必须运行 news_audit.py 通读正文")
+
+        # 指数事件（纳入/再平衡/被动买盘）：只提示不降级 —— 方向要看「买盘是否已用完」
+        # （2026-12-21 新增：ANT 入纳指 12-21 生效，187 亿被动买盘在 12-18 收盘买完）
+        if news.get("index_event_count", 0) > 0:
+            reasons.append(
+                f"指数事件 {news['index_event_count']} 条（纳入/再平衡/被动买盘）"
+                f" → 核对权重、被动规模($bn)、生效日；区分「短期已定价」与「长期中性偏多」")
 
         out[sym] = {
             "earnings": earn,

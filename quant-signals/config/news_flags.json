@@ -87,9 +87,10 @@
     "集体诉讼"
   ],
   "_readme": [
-    "新闻关键词表：severe 单条罚 2 级；moderate 需 ≥2 条才罚 1 级；narrative 不降级只提示（给 news_audit 排序）",
-    "2026-12-20：① 清理歧义词 ② 10-Q/10-K 移出 severe ③ 诉讼/反垄断对巨头是常态移到 moderate ④ 新增 narrative（舆论抵制/许可封锁/解禁供给/承诺支出），对应 ANT 漏报的 MITNC 与 Netback 两条",
-    "仍无法判断主语是谁，也无法穷举新词 → news_audit 靠「密度突增 + 标题全览 + 必读正文」兜底"
+    "新闻关键词表：severe 单条罚 2 级；moderate 需 ≥2 条才罚 1 级；narrative / index_event 不降级，只给新闻审计排序与提示",
+    "2026-12-20：清理歧义词；10-Q/10-K 移出 severe；诉讼/反垄断移到 moderate；新增 narrative（抵制/许可封锁/解禁/承诺支出）",
+    "2026-12-21：新增 index_event（指数纳入/再平衡/被动买盘）—— 对应 ANT 入纳指这类「机械买盘」事件，需判断短期（已定价?）vs 长期（中性偏多）",
+    "仍无法判断主语是谁 → news_audit 靠「密度突增 + 标题全览 + 必读正文 + 被动买盘金额提取」兜底"
   ],
   "narrative": [
     "backlash",
@@ -136,5 +137,45 @@
     "断供",
     "生态",
     "退订"
+  ],
+  "index_event": [
+    "added to the",
+    "constituent",
+    "dow jones",
+    "etf buying",
+    "fast entry",
+    "fast-entry",
+    "ftse",
+    "index addition",
+    "index fund",
+    "index inclusion",
+    "index rebalance",
+    "join nasdaq",
+    "joins the",
+    "msci",
+    "nasdaq 100",
+    "nasdaq-100",
+    "ndx",
+    "passive",
+    "passive buying",
+    "passive flow",
+    "passive fund",
+    "passive inflow",
+    "rebalancing",
+    "reconstitution",
+    "russell 1000",
+    "russell 2000",
+    "s&p 500",
+    "s&p 500 index",
+    "to join nasdaq",
+    "to join the",
+    "tracking fund",
+    "加入标普",
+    "加入纳斯达克",
+    "成分股",
+    "指数调整",
+    "纳入",
+    "被动买盘",
+    "被动资金"
   ]
 }

@@ -184,11 +184,46 @@ def score_item(it: dict, flags: dict | None = None) -> dict:
     sev, sev_t = _hit(flags.get("severe", []))
     mod, mod_t = _hit(flags.get("moderate", []))
     nar, nar_t = _hit(flags.get("narrative", []))
+    idx, idx_t = _hit(flags.get("index_event", []))
 
-    score = (3 * len(sev) + 2 * len(nar) + 1 * len(mod)
-             + 3 * len(sev_t) + 2 * len(nar_t) + 1 * len(mod_t))
-    words = ([f"S:{w}" for w in sev] + [f"N:{w}" for w in nar] + [f"M:{w}" for w in mod])[:10]
-    return {"score": score, "severe": sev, "narrative": nar, "moderate": mod, "words": words}
+    score = (3 * len(sev) + 2 * len(nar) + 2 * len(idx) + 1 * len(mod)
+             + 3 * len(sev_t) + 2 * len(nar_t) + 2 * len(idx_t) + 1 * len(mod_t))
+    words = ([f"S:{w}" for w in sev] + [f"N:{w}" for w in nar]
+             + [f"I:{w}" for w in idx] + [f"M:{w}" for w in mod])[:12]
+    return {"score": score, "severe": sev, "narrative": nar, "index_event": idx,
+            "moderate": mod, "words": words}
+
+
+# ---------------------------------------------------------------- 被动买盘提取
+
+_AMT = re.compile(r"\$\s*([\d.,]+)\s*(billion|bn|million|m)\b", re.I)
+_FLOW = re.compile(r"passive|inflow|bid size|index fund|etf buying|tracking fund|买盘|被动|流入|权重", re.I)
+
+
+def extract_passive_flow(text: str) -> list[dict]:
+    """从文本里抓「被动买盘/流入」相关的金额（$X billion / million → 统一为 bn）。
+
+    2026-12-21 新增：ANT 入纳指这类事件的量级核心就是「被动买盘有多少」。
+    只做正则提取（确定性），是否「利好/已定价」由模型判断。
+    """
+    t = re.sub(r"!\[[^\]]*\]\([^)]*\)", "", str(text or ""))
+    t = re.sub(r"[*#`>]+", "", t)
+    t = re.sub(r"\s+", " ", t).strip()
+    out: list[dict] = []
+    for s in re.split(r"(?<=[.!?。！？])\s+", t):
+        if not _FLOW.search(s):
+            continue
+        for m in _AMT.finditer(s):
+            try:
+                v = float(m.group(1).replace(",", ""))
+            except ValueError:
+                continue
+            unit = m.group(2).lower()
+            bn = v if unit.startswith("b") else v / 1000.0
+            if bn <= 0:
+                continue
+            out.append({"usd_bn": round(bn, 2), "text": s.strip()[:140]})
+    return out
 
 
 # ---------------------------------------------------------------- 价格异动
@@ -249,6 +284,19 @@ def audit(symbol: str, top: int = 5, days: int = 5,
             break
     must.sort(key=lambda x: x.get("_ts") or datetime.min.replace(tzinfo=timezone.utc), reverse=True)
 
+    # 指数事件线索（纳入/再平衡/被动买盘）+ 被动买盘金额提取
+    idx_items = [it for it in items if it["_score"].get("index_event")]
+    hints: list[dict] = []
+    seen = set()
+    for it in idx_items[:6]:
+        for h in extract_passive_flow(f"{it.get('title', '')} {it.get('content', '')}"):
+            key = (h["usd_bn"], h["text"][:40])
+            if key in seen:
+                continue
+            seen.add(key)
+            hints.append({**h, "title": str(it.get("title") or "")[:80]})
+    hints = hints[:6]
+
     return {
         "symbol": symbol,
         "as_of": datetime.now().strftime("%Y-%m-%d %H:%M"),
@@ -257,6 +305,12 @@ def audit(symbol: str, top: int = 5, days: int = 5,
         "burst": burst,
         "price": pc,
         "flagged_count": len(flagged),
+        "index_events": [{
+            "at": str(it.get("published_at") or "")[:16],
+            "title": str(it.get("title") or "")[:110],
+            "words": it["_score"].get("index_event", [])[:4],
+        } for it in idx_items[:6]],
+        "passive_flow_hints": hints,
         # 标题全览：即使排名没进 top，模型也能看到标题并决定要不要读正文
         "headlines": [{
             "at": str(it.get("published_at") or "")[5:16],
@@ -289,6 +343,13 @@ def format_digest(res: dict) -> str:
         flag = "⚠️ 价格异动" if pc.get("price_move") else "价格无异动"
         L.append(f"  {flag}：1日 {pc.get('chg1_pct'):+.2f}% / 5日 {pc.get('chg5_pct'):+.2f}% /"
                  f" ATR {pc.get('atr_pct')}% / 量比 {pc.get('vol_ratio')}")
+    ie = res.get("index_events") or []
+    if ie:
+        L.append(f"  🏷 指数事件线索 {len(ie)} 条（纳入/再平衡/被动买盘）→ 要分清「短期是否已定价」与「长期是否利多」：")
+        for it in ie[:4]:
+            L.append(f"     [{it['at']}] {it['title']}")
+        for h in (res.get("passive_flow_hints") or [])[:4]:
+            L.append(f"     💰 被动买盘线索 ${h['usd_bn']:.1f}B ← {h['text'][:110]}")
     hl = res.get("headlines") or []
     if hl:
         L.append(f"  ── 近期标题全览（{len(hl)} 条，时间倒序）──")
@@ -301,7 +362,8 @@ def format_digest(res: dict) -> str:
         L.append(f"  {i}) [{it['at']}] {it['title']}{w}")
         if it["excerpt"]:
             L.append(f"     正文：{it['excerpt']}")
-    L.append("  ↑ 以上只是事实摘录。利多/利空/中性、已定价/未定价，由模型判断后写入报告「重大新闻核对」。")
+    L.append("  ↑ 以上只是事实摘录。利多/利空/中性、已定价/未定价，由模型判断后写入报告「重大新闻核对」；"
+             "指数纳入/被动买盘要另写「短期（是否已定价）vs 长期（中性偏多）」。")
     return "\n".join(L)
 
 
