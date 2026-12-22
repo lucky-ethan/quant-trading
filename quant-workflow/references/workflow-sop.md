@@ -315,6 +315,8 @@ python3 ../../quant-signals/scripts/news_audit.py --symbol NVDA.US --top 5
 
 ## ⑤ 风控与执行
 
+> 出计划前先查 `evidence-registry.md`：只引用状态 ✅ / ⚠️ 的规则，❌ 一律不引用；⚠️ 只能作执行纪律（仓位 ≤1%）。
+
 ### 下单前四问
 
 1. 这笔如果止损，亏总资金百分之几？（必须 ≤1%）

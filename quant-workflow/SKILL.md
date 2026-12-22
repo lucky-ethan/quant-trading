@@ -146,6 +146,7 @@ python3 -c "import events;print(events.effective_weight('2026-12-11T21:00:00Z'))
 | **Gamma 挤压**（机制详解；核心规则已并入分析框架） | `references/gamma-squeeze.md` |
 | **短线操作手册**（1–5 日：RSI2 超跌反弹 / 20 日突破 / 缺口统计 / 时间止损） | `references/short-term-playbook.md` |
 | **事件驱动手册**（指数纳入/解禁/舆论炸弹：分层触发 + 15m 确认 + T+2） | `references/event-driven-playbook.md` |
+| **证据台账**（每条规则的状态/样本/结果/复现命令；写计划前先查） | `references/evidence-registry.md` |
 
 ## 输出规范（强制）
 
