@@ -185,6 +185,9 @@ def study(provider=None) -> dict:
         base_cp.append(((c - l) / rng).dropna())
     base = pd.concat(base_cp) if base_cp else pd.Series(dtype=float)
 
+    E["year"] = E["eff"].str.slice(0, 4)
+    by_year = {y: _summary(E[E["year"] == y]) for y in sorted(E["year"].unique())}
+
     return {
         "generated": datetime.now().strftime("%Y-%m-%d %H:%M"),
         "n_events": int(len(E)),
@@ -193,6 +196,7 @@ def study(provider=None) -> dict:
         "all": _summary(E),
         "annual": _summary(E[E["kind"] == "annual"]),
         "non_annual": _summary(E[E["kind"] != "annual"]),
+        "by_year": by_year,
         "baseline": {
             "n_days": int(len(base)),
             "close_pos_mean": round(float(base.mean()), 2),
@@ -232,6 +236,16 @@ def render(res: dict) -> str:
     b = res["baseline"]
     L += ["", f"基线（同批标的 {b['n_days']} 个交易日）：close_pos 均值 {b['close_pos_mean']}，"
               f"收在上半 {b['upper_half_pct']}%，收在底部25% {b['bottom_quarter_pct']}%", ""]
+
+    if res.get("by_year"):
+        L += ["## 分年稳定性", "",
+              "| 年份 | n | T日 | 超额+1 | 超额+5 | 卖事实(T-1→T+5) | 收在上半 | 盘中最低 |",
+              "|---|---|---|---|---|---|---|---|"]
+        for y, g in res["by_year"].items():
+            L.append(f"| {y} | {g['n']} | {_fmt(g['ret0_pct_mean'], '%', 2)} | {_fmt(g['ex1_pct_mean'], '%', 2)} | "
+                     f"{_fmt(g['ex5_pct_mean'], '%', 2)} | {_fmt(g['sell_news_pct_mean'], '%', 2)} | "
+                     f"{g['upper_half_pct']}% | {_fmt(g['low_pct_mean'], '%', 2)} |")
+        L.append("")
 
     L += ["## 逐事件明细", "",
           "| 生效日 | 标的 | 类型 | gap | 盘中低 | close_pos | T日 | 超额+1 | 超额+5 | 卖事实 |",
