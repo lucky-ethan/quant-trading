@@ -379,6 +379,9 @@ python3 quant-signals/scripts/event_levels.py --symbol ANT.US --event-date 2026-
 # → L1 146.28 / L2 142.84 / L3 136.09 ｜ 证伪 155.99 ｜ 不追 142.84
 ```
 
+> ⚠️ **当前只有 n=1（ANT），属于未验证假设**：11 只观察池 4 年基线显示「破 −1ATR 的炸坑日」收在上半仅 26.9%，「跳空 ≤−2%」V 型 51.4%（≈ 抛硬币）——V 型不是规律，规则只管执行不管 alpha。
+> 复现：`python3 quant-research/scripts/event_base_rate.py --watchlist all`
+
 细则见 [`quant-workflow/references/event-driven-playbook.md`](quant-workflow/references/event-driven-playbook.md)；
 报告校验：提到指数纳入/解禁时，必须有「分层」「15m/30m」「预期形态(V 型/跳空/单边/均值回归)」。
 
