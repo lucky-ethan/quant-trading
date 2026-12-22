@@ -379,8 +379,9 @@ python3 quant-signals/scripts/event_levels.py --symbol ANT.US --event-date 2026-
 # → L1 146.28 / L2 142.84 / L3 136.09 ｜ 证伪 155.99 ｜ 不追 142.84
 ```
 
-> ⚠️ **当前只有 n=1（ANT），属于未验证假设**：11 只观察池 4 年基线显示「破 −1ATR 的炸坑日」收在上半仅 26.9%，「跳空 ≤−2%」V 型 51.4%（≈ 抛硬币）——V 型不是规律，规则只管执行不管 alpha。
-> 复现：`python3 quant-research/scripts/event_base_rate.py --watchlist all`
+> ⚠️ **验证状态（2026-12-23，n=37）**：Nasdaq-100 2023–2026 新增成分事件研究显示——「卖事实」初步成立（T-1→T+5 超额均值 −2.97%，75% 为负），但「V 型」被否定（事件日收在上半仅 35.1% vs 基线 51.5%）；基础概率上破 −1ATR 的炸坑日收上半仅 26.9%。
+> 所以：规则只修执行，不构成 alpha；仓位不变（事件仓 ≤1%，彩票仓 ≤0.5%）。
+> 复现：`python3 quant-research/scripts/index_inclusion_study.py`、`python3 quant-research/scripts/event_base_rate.py --watchlist all`
 
 细则见 [`quant-workflow/references/event-driven-playbook.md`](quant-workflow/references/event-driven-playbook.md)；
 报告校验：提到指数纳入/解禁时，必须有「分层」「15m/30m」「预期形态(V 型/跳空/单边/均值回归)」。
