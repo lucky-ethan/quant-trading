@@ -211,6 +211,21 @@ python3 ../../quant-signals/scripts/news_audit.py --symbol NVDA.US --top 5
 写进报告：`## 重大新闻核对`（必填，≥3 条，逐条标方向和定价状态）。
 `validate_report.py` 会卡：缺章节 / 缺方向 / 缺定价状态都判不合格。
 
+## ①c 事件驱动日（Event-Driven Day，2026-12-23 新增）
+
+**触发**：`news_audit` / `events` 报出 `index_event`（纳指/标普纳入、再平衡、被动买盘）、
+解禁、财报、政策/舆论炸弹，或价格出现 >1×ATR 跳空。
+
+**事件日必须换尺子**（详见 `event-driven-playbook.md`）：
+
+1. 先用 `event_levels.py` 出价位表（结构位 / ATR / σ）：
+   `python3 quant-signals/scripts/event_levels.py --symbol ANT.US --event-date 2026-12-21 --iv 0.839`
+2. 阈值必须是结构位/ATR/百分比，**不许手写整数**（ANT 的「145 = 回吐一半」实际是 146.28）
+3. 三阈值排序：做空方向 `证伪 > 入场 ≥ 确认`；做多镜像
+4. **分层**：L1 进 1/3 → L2 加 1/3 → L3 加 1/3；不「全有或全无」
+5. **事件日 15m 确认**（9:30–10:30 ET，15m 收盘破 L1 + 量比 ≥1.5），不等日线收盘
+6. **不追**：开盘跳空 > 1×ATR 等回抽或放弃；**T+2 时间窗**，彩票仓 T+1 收盘前处理
+
 ## ② 判市况（Regime）
 
 **决定今天该用哪把锤子。这是整套体系里最重要的一步。**

@@ -217,6 +217,15 @@ def validate(text: str) -> dict:
             ok_tl = ("短期" in _mb) and ("长期" in _mb)
             add("指数事件区分短期/长期", ok_tl,
                 "短期/长期都有" if ok_tl else "提到指数事件，但缺「短期 vs 长期」的区分")
+            # 事件驱动的执行规则（分层 / 15m 确认 / 预期形态）—— 2026-12-23 新增
+            # 起因：ANT 12-21 盘中 1 小时砸 −11.9% 后 V 型收回，日线确认等不到、主计划没触发
+            if re.search(r"纳指|纳斯达克|指数纳入|纳入.{0,6}指数|被动买盘|解禁|指数调整", _mb):
+                add("事件驱动：分层触发", "分层" in text,
+                    "有" if "分层" in text else "缺「分层」（L1 结构位/L2 1×ATR/L3 前低）")
+                add("事件驱动：盘中确认(15m/30m)", bool(re.search(r"15m|30m", text)),
+                    "有" if re.search(r"15m|30m", text) else "缺 15m/30m 确认（事件日不能只靠日线收盘）")
+                add("事件驱动：预期形态", bool(re.search(r"V\s*型|跳空|均值回归|单边", text)),
+                    "有" if re.search(r"V\s*型|跳空|均值回归|单边", text) else "缺「预期形态」（V 型/跳空/单边/均值回归）")
 
     # 7.6) 禁用短语（无依据信号）
     hits = [w for w in FORBIDDEN_PHRASES if w in text]

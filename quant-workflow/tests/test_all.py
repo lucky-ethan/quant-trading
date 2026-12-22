@@ -555,6 +555,7 @@ _good = """# X
 - 移动止损：涨 1ATR 移至保本，此后跟随最高价 − 2ATR
 - 分批退出：1/3 于 1R、1/3 于 2R、剩余跟随移动止损
 - 仓位：3%
+- 事件驱动：分层入场（L1 结构位进 1/3、L2 1×ATR 加 1/3），事件日 15m 收盘确认，预期形态 V 型，T+2 时间窗
 
 ## 风险点
 1. 跌破 124.30 后看 107.39，空间 15.8%
@@ -588,6 +589,10 @@ check("缺重大新闻章节被拒", _vr.validate(_bad_ns)["passed"] is False)
 _bad_nd = _good.replace("1. 12-18 营收超预期（利多 / 已定价）\n2. 12-19 监管调查传闻（利空 / 未定价）\n3. 12-20 纳入指数生效（中性 / 已定价；短期卖事实、长期中性偏多）",
                         "1. 营收不错\n2. 有监管传闻\n3. 纳入指数")
 check("重大新闻无方向标注被拒", _vr.validate(_bad_nd)["passed"] is False)
+_bad_layer = _good.replace("分层入场（L1 结构位进 1/3、L2 1×ATR 加 1/3）", "一次性入场")
+check("指数事件缺分层被拒", _vr.validate(_bad_layer)["passed"] is False)
+_bad_15m = _good.replace("事件日 15m 收盘确认", "收盘确认")
+check("指数事件缺15m确认被拒", _vr.validate(_bad_15m)["passed"] is False)
 _bad_tl = _good.replace("（中性 / 已定价；短期卖事实、长期中性偏多）", "（中性 / 已定价）")
 check("指数事件缺短期/长期被拒", _vr.validate(_bad_tl)["passed"] is False)
 _bad_np = _good.replace("（利多 / 已定价）", "（利多）").replace("（利空 / 未定价）", "（利空）").replace("（中性 / 已定价；短期卖事实、长期中性偏多）", "（中性）")
@@ -873,6 +878,25 @@ _d2 = _na.format_digest({
                    "words": ["I:nasdaq-100"], "excerpt": "excerpt body"}],
 })
 check("digest 输出指数事件与被动买盘线索", "指数事件线索" in _d2 and "$18.7B" in _d2 and "短期" in _d2)
+
+
+# ── 事件日价位表（event_levels）──
+import event_levels as _el
+_cl = list(np.linspace(80, 100, 59)) + [110.0]
+_hi = [c * 1.02 for c in _cl]
+_lo = [c * 0.98 for c in _cl]
+_hi[-1], _lo[-1] = 112.0, 98.0
+_edf = pd.DataFrame({"open": _cl, "high": _hi, "low": _lo, "close": _cl,
+                     "volume": [1e7] * len(_cl)},
+                    index=pd.date_range("2025-01-01", periods=len(_cl), freq="B", tz="UTC"))
+_lv = _el.levels(_edf, iv=0.8)
+check("event_levels 50% 回撤位", abs(_lv["mid"] - 105.0) < 0.01)
+check("event_levels 证伪=前高 / L3=前低", _lv["short"]["invalidate"] == 112.0 and _lv["short"]["l3"] == 98.0)
+check("event_levels 三档=回撤/ATR/前低（排序后）",
+      {_lv["short"]["l1"], _lv["short"]["l2"], _lv["short"]["l3"]}
+      == {105.0, round(110.0 - _lv["atr"], 2), 98.0})
+check("event_levels 分层三档降序", _lv["short"]["l1"] > _lv["short"]["l2"] > _lv["short"]["l3"])
+check("event_levels 1σ>0 且含形态提示", bool(_lv["sigma1"]) and "V 型" in _el.format_levels(_lv, "X"))
 
 print(f"\n结果：{PASS} 通过 / {FAIL} 失败")
 sys.exit(1 if FAIL else 0)

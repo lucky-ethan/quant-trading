@@ -145,6 +145,7 @@ python3 -c "import events;print(events.effective_weight('2026-12-11T21:00:00Z'))
 | **趋势判断**（分层/波动率/相关性/周期） | `references/trend-forecast.md` |
 | **Gamma 挤压**（机制详解；核心规则已并入分析框架） | `references/gamma-squeeze.md` |
 | **短线操作手册**（1–5 日：RSI2 超跌反弹 / 20 日突破 / 缺口统计 / 时间止损） | `references/short-term-playbook.md` |
+| **事件驱动手册**（指数纳入/解禁/舆论炸弹：分层触发 + 15m 确认 + T+2） | `references/event-driven-playbook.md` |
 
 ## 输出规范（强制）
 
@@ -248,6 +249,9 @@ python3 scan.py --symbols NVDA.US --no-smart-money  # 跳过资金流/情绪
 # 新闻审计（2026-12-20 新增）：抓正文 + 密度 + 标题全览 + 必读清单
 #   单标的 scan.py 会自动附带；多标的加 --news-audit
 python3 ../quant-signals/scripts/news_audit.py --symbol NVDA.US --top 5
+
+# 事件日价位表（2026-12-23 新增）：结构位/ATR/σ → L1-L3 分层触发 + 证伪位
+python3 ../quant-signals/scripts/event_levels.py --symbol ANT.US --event-date 2026-12-21 --iv 0.839
 ```
 
 ### 观察池（可扩展）

@@ -16,6 +16,7 @@ description: 量化信号层。判断市场状态（趋势/震荡/危机）、�
 | 市场情绪过不过热 | `gates.py` |
 | 有没有财报/新闻地雷 | `events.py` |
 | 今天有没有爆炸新闻（要看正文） | `news_audit.py` |
+| 事件日的分层触发价位（结构位/ATR/σ） | `event_levels.py` |
 | 动量会不会崩溃 | `crowding.py` |
 
 ## 四道闸门（按否决权排序）
