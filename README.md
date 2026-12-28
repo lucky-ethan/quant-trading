@@ -20,7 +20,7 @@
 - [指标体系](#指标体系)
 - [短线操作（1–5 日）](#短线操作15-日)
 - [业界 AI 股票分析怎么做的](#业界-ai-股票分析怎么做的)
-- [方法论：三层递进](#方法论三层递进)
+- [方法论：四步递进](#方法论四步递进)
 - [快速开始](#快速开始)
 - [噪音识别](#噪音识别)
 - [历史借鉴与自我进化](#历史借鉴与自我进化)
@@ -149,7 +149,8 @@ if pcr < 0.5:
 
 > 可编辑源：[`docs/arch-layers.drawio`](docs/arch-layers.drawio) — 用 draw.io 打开可改结构、配色、文字
 >
-> `quant-history` 与 workflow 平级，负责历史沉淀，图中未画出以免过密。
+> 2026-12 更新：加入 **`quant-history`**（历史借鉴，与 workflow 平级、消费其产物）和**数据源层**
+> （Longbridge 主源 + 4 个免费补充源：金十 / yfinance / CBOE · 财政部 / SEC）。
 
 | Skill | 一句话 | 单独可用 |
 |---|---|---|
@@ -168,6 +169,10 @@ if pcr < 0.5:
 <img src="docs/data-flow.svg" alt="数据流" width="100%">
 
 > 可编辑源：[`docs/data-flow.drawio`](docs/data-flow.drawio)
+>
+> 2026-12 更新：补充源（金十 MCP / yfinance 期权 / CBOE · 财政部 / SEC EDGAR）经各自 client 接入
+> → `news_audit` / `yf_options` / `macro` · `sec` → `scan.py` → 模型判断 → `validate_report` → 证据台账。
+> 数据源边界见 [`docs/data-sources.md`](docs/data-sources.md)。
 
 ---
 
@@ -441,9 +446,9 @@ python3 quant-signals/scripts/event_levels.py --symbol ANT.US --event-date 2026-
 
 ---
 
-## 方法论：三层递进
+## 方法论：四步递进
 
-<img src="docs/methodology.svg" alt="方法论三层" width="100%">
+<img src="docs/methodology.svg" alt="方法论四步" width="100%">
 
 > 可编辑源：[`docs/methodology.drawio`](docs/methodology.drawio)
 
@@ -520,6 +525,21 @@ python3 quant-signals/scripts/event_levels.py --symbol ANT.US --event-date 2026-
 - `regime = CRISIS` → 闸门再宽松也不做多
 - 事件标 🚫 → 直接不买
 - 拥挤度高 → 仓位减半，但不一定不买
+
+### ④ 证据台账：定边界
+
+规则不是「谁说了算」，而是**有状态**的——每条规则登记在
+[`quant-workflow/references/evidence-registry.md`](quant-workflow/references/evidence-registry.md)：
+
+| 状态 | 含义 | 权限 |
+|---|---|---|
+| ✅ 稳健 | 跨样本、跨年一致，扣成本后仍成立 | 可作开仓依据 |
+| ⚠️ 初步 | 单一指数 / 单一 regime / 事后切片 | 只作执行纪律（仓位 ≤1%） |
+| ❓ 假设 | 样本 <10 或仅机制推理 | 只观察、不交易 |
+| ❌ 否定 | 多类样本均不成立 | 禁止再引用，经验库存档 |
+
+- 写完结论要问：**n 是多少？跨样本 / 跨年还成立吗？** 不成立就降级（否定自己也是产出）
+- 新规则上线：先写 `quant-research/scripts/*_study.py` 跑样本 → 登记台账 → 再决定能不能用
 
 ---
 
