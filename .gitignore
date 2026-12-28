@@ -30,3 +30,6 @@ env/
 *.tmp
 *.bak
 *.log
+
+# ===== WorkBuddy 预览元数据 =====
+*.miora
