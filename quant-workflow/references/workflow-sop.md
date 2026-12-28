@@ -199,6 +199,9 @@ API 返回 200 但数据被截断，用截断数据算 ADX/MA 会全错且不自
 写进报告时必须同步写进「数据边界」：yfinance 延迟 15 分钟、非官方接口；GEX 是简化假设下的估算；
 EDGAR 只有 SEC 注册主体、8-K item 编号不等于新闻摘要。
 
+`sec_client.py` 需要带联系方式的 User-Agent：`export SEC_USER_AGENT="quant-research you@example.com"`
+（写进 `~/.zshenv`），或一行写到 `~/.workbuddy/sec_user_agent`。
+
 ## ①b 新闻审计（news_audit.py，2026-12-20 新增）
 
 **目的**：先确认「最近有没有能改变走势的新闻」，再谈技术面。

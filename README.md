@@ -123,7 +123,7 @@ if pcr < 0.5:
 | K 线 / 技术指标 | ✅ 300 根完整 | 可用于趋势判断 |
 | 资金流 | ⚠️ 仅单日 | 无法判断持续性 |
 | 机构持仓（13F） | ❌ 无 | 不能判断机构是否在吸筹 |
-| 期权 OI / IV | ❌ 无 OPRA | 算不了 GEX |
+| 期权 OI / IV | ⚠️ 仅 yfinance 延迟估算 | GEX/MaxPain 可估算，非实时报价 |
 
 因此本报告不能回答：机构在做什么、下跌是恐慌还是有序派发。
 ```
@@ -290,6 +290,15 @@ python3 quant-core/scripts/sec_client.py --symbol NVDA.US --facts
 
 > ⚠️ `yf_options` 是 **OPRA 的替代（非等价）**：能算 GEX / MaxPain 结构估计，但不是实时报价；
 > 真要做期权定价/下单，仍需 OPRA（Longbridge 订阅）或 ThetaData / Massive。
+
+`sec_client.py` 的 User-Agent（SEC 要求带联系方式；优先级：环境变量 → 本机文件 → 默认占位值）：
+
+```bash
+export SEC_USER_AGENT="quant-research you@example.com"        # 推荐写进 ~/.zshenv
+echo 'quant-research you@example.com' > ~/.workbuddy/sec_user_agent   # 或本机文件（不进仓库）
+```
+
+数据源全表与边界见 **[`docs/data-sources.md`](docs/data-sources.md)**。
 
 ---
 
@@ -558,9 +567,12 @@ FactorMiner / AlphaChain 的设计，取舍记录见 [`docs/industry-practice.md
 | **numpy** | ≥1.23 | ✅ | 数值运算 |
 | **Longbridge CLI** | ≥0.32 | ✅ | 唯一数据源 |
 | **Longbridge 账户** | 已订阅行情 | ✅ | 美股 LV1 / 港股 LV1 |
-| OPRA 期权权限 | — | ❌ 可选 | 用于 IV / OI / MaxPain |
+| OPRA 期权权限 | — | ❌ 可选 | 用于 IV / OI / MaxPain（没订可用 `yf_options.py` 的延迟估算） |
+| **yfinance** | ≥0.2 | ❌ 可选 | `yf_options.py`：期权链 ATM IV / OI / MaxPain / GEX 估算 |
+| **pyarrow** | ≥14 | ❌ 可选 | 读 parquet（如 marketparquet 归档） |
+| **SEC_USER_AGENT** | 真实邮箱 | ❌ 可选 | `sec_client.py` 的 User-Agent（环境变量或 `~/.workbuddy/sec_user_agent`） |
 
-**不需要**：TA-Lib、数据库、Jinja2、Node.js。全部用标准库 + pandas/numpy 实现。
+**不需要**：TA-Lib、数据库、Jinja2、Node.js。必需依赖只有标准库 + pandas/numpy；上面三个是可选的补充数据源。
 
 ### 安装
 
@@ -1223,7 +1235,7 @@ ADX<18 且 ER<0.20     → RANGE       网格/布林带
 
 | 局限 | 现状 | 影响 |
 |---|---|---|
-| 期权 IV / OI 缺失 | 需 OPRA 权限 | 无法算 MaxPain / Wall / IV Skew |
+| 期权 IV / OI 非实时 | 无 OPRA；用 `yf_options.py`（Yahoo 延迟 15 分钟） | GEX / MaxPain / OI 墙只能当结构估算，实盘定价仍缺 |
 | K 线指定日期范围 | 报 `301607` | 只能用 `--count` 取最近 N 根 |
 | 无基本面深度 | 只有同业 PE/PB 分位 | 不适合长期价值投资 |
 | 港股逐笔/经纪商 | 需更高权限 | 盘口分析受限 |
@@ -1264,9 +1276,9 @@ python3 quant-research/scripts/swing_edge_study.py --universe sector --no-turtle
 
 ### 数据源的诚实
 
-- Longbridge 是唯一数据源，**没有多源 fallback**
-- 免费数据源（yfinance 等）的 provider 是占位实现，未做稳定性验证
-- 期权数据在无 OPRA 权限时**信息量有限**，默认不取
+- Longbridge 是**主**数据源（行情/K线/资金流/新闻），**没有多源 fallback**
+- 免费补充源（yfinance 期权链 / CBOE / 财政部 / SEC EDGAR / 金十 MCP）都各自有延迟、限流、口径边界（见 [`docs/data-sources.md`](docs/data-sources.md)），**不是实时报价**
+- 期权数据在无 OPRA 权限时**只有估算**（`yf_options.py`），下单前仍以券商实际报价为准
 
 ---
 

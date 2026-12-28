@@ -5,7 +5,12 @@
 pandas>=1.5
 numpy>=1.23
 
-# --- 可选（未使用，但装了不冲突）---
+# --- 可选（用了对应脚本才需要）---
 # requests>=2.28      # 若未来接入 HTTP 数据源
 # PyYAML>=6.0         # 若改用 YAML 配置
 # scipy>=1.10         # 若做更复杂的统计检验
+# yfinance>=0.2       # quant-core/scripts/yf_options.py（期权链 IV/OI/GEX 估算）
+# pyarrow>=14         # 读 parquet（如 marketparquet 归档数据）
+#   SEC EDGAR（sec_client.py）不需要额外包，但需要 SEC_USER_AGENT：
+#     export SEC_USER_AGENT="quant-research you@example.com"
+#     或写一行到 ~/.workbuddy/sec_user_agent（本机文件，不进仓库）

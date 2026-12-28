@@ -61,7 +61,7 @@ python3 verify.py --symbol NVDA.US
 |---|---|---|---|
 | `yf_options.py` | yfinance 期权链 | ATM IV、IV skew、Put/Call OI、OI 墙、Max Pain、净 GEX 估算、Gamma 翻转价 | Yahoo 延迟 ~15 分钟、非官方接口（可能 429）；IV 对低流动性合约不可靠；GEX 是「做市商 long call / short put」假设下的估算，非交易所公布值 |
 | `macro_client.py` | CBOE VIX CSV + 美国财政部收益率 CSV | VIX 最新/20 日均/一年分位；1M–30Y 全曲线 + 10y-2y / 10y-3m 利差 | 只覆盖 VIX 与国债收益率；不含 CPI/非农（用金十 `list_calendar`） |
-| `sec_client.py` | SEC EDGAR（submissions / XBRL companyfacts） | 近 N 天 8-K 列表（含 item 编号+含义+原文链接）；营收/净利/EPS/经营利润/毛利/资产/现金 的 as-filed 时序 | 只有 SEC 注册主体（美股）；recent 仅 ~1000 条申报；XBRL 原始标签不做归一化；需 `SEC_USER_AGENT` 环境变量（含联系方式） |
+| `sec_client.py` | SEC EDGAR（submissions / XBRL companyfacts） | 近 N 天 8-K 列表（含 item 编号+含义+原文链接）；营收/净利/EPS/经营利润/毛利/资产/现金 的 as-filed 时序 | 只有 SEC 注册主体（美股）；recent 仅 ~1000 条申报；XBRL 原始标签不做归一化；**需联系方式 UA**（见下） |
 
 ```bash
 python3 yf_options.py --symbol NVDA.US --expiry 2027-01-15   # 期权链结构（--list 看到期日，--json 输出）
@@ -75,6 +75,12 @@ python3 sec_client.py --symbol NVDA.US --facts                # 8-K 日历 + 财
 - `sec_client` 的 8-K `items` 是 SEC 固定事件编号（2.02 业绩、5.02 高管变动、8.01 其他），不是新闻摘要。
 - `macro_client` 的收益率按年下载；跨年需分别取。
 - 读 parquet 需要 `pyarrow`（若接入 marketparquet 数据）。
+- `sec_client.py` 的 User-Agent 优先级：`SEC_USER_AGENT` 环境变量 → `~/.workbuddy/sec_user_agent`（一行，本机文件不进仓库）→ 默认占位值；建议用真实邮箱（SEC 要求带联系方式，占位值可能被限速）。
+
+```bash
+export SEC_USER_AGENT="quant-research you@example.com"     # 推荐写进 ~/.zshenv
+# 或者：echo 'quant-research you@example.com' > ~/.workbuddy/sec_user_agent
+```
 
 ## 三条约束
 
