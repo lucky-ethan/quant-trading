@@ -186,6 +186,19 @@ API 返回 200 但数据被截断，用截断数据算 ADX/MA 会全错且不自
 任一不符 → 标记 data_trusted=False，不用于指标计算
 ```
 
+### 补充数据源（2026-12-29 新增，全部免费、无 key）
+
+分析时按需调用，**都不是必需**，但能补上三个长期缺口：
+
+| 需要什么 | 命令 | 说明 |
+|---|---|---|
+| 期权结构（IV / OI / MaxPain / GEX） | `python3 ../../quant-core/scripts/yf_options.py --symbol NVDA.US --expiry YYYY-MM-DD` | **无 OPRA 时的替代**：ATM IV、IV skew、Put/Call OI、OI 墙、Max Pain、净 GEX 估算、Gamma 翻转价；Yahoo 延迟 ~15 分钟 |
+| 宏观背景（VIX 长期序列 / 国债收益率） | `python3 ../../quant-core/scripts/macro_client.py all` | VIX 分位、20 日均；收益率曲线 + 10y-2y 利差 |
+| 公司申报 / 财报原值 | `python3 ../../quant-core/scripts/sec_client.py --symbol NVDA.US --facts` | 近 N 天 8-K（item 2.02=业绩、5.02=高管变动…）+ 营收/净利/EPS 等 as-filed 时序 |
+
+写进报告时必须同步写进「数据边界」：yfinance 延迟 15 分钟、非官方接口；GEX 是简化假设下的估算；
+EDGAR 只有 SEC 注册主体、8-K item 编号不等于新闻摘要。
+
 ## ①b 新闻审计（news_audit.py，2026-12-20 新增）
 
 **目的**：先确认「最近有没有能改变走势的新闻」，再谈技术面。

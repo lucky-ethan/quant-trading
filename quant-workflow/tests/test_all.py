@@ -939,5 +939,71 @@ check("digest 输出金十快讯补充段", "金十快讯补充" in _d2j and "�
 check("无 jin10 数据时不出现金十段",
       "金十快讯补充" not in _na.format_digest(dict(_j10_src, jin10_flash=[])))
 
+
+# ── 2026-12-29：yf_options / macro_client / sec_client（离线断言）──
+import yf_options as _yfo
+import macro_client as _mc
+import sec_client as _sec
+
+check("yf_options: _norm_symbol NVDA.US→NVDA", _yfo._norm_symbol("NVDA.US") == "NVDA")
+try:
+    _yfo._norm_symbol("0700.HK"); _ok_hk = False
+except _yfo.YfOptionsError:
+    _ok_hk = True
+check("yf_options: 非美股抛错", _ok_hk)
+_syn_calls = pd.DataFrame({"strike": [100.0, 110.0], "impliedVolatility": [0.5, 0.5],
+                           "openInterest": [100, 10], "volume": [1, 1],
+                           "lastPrice": [1, 1], "bid": [1, 1], "ask": [1, 1]})
+_syn_puts = pd.DataFrame({"strike": [90.0, 100.0], "impliedVolatility": [0.5, 0.5],
+                          "openInterest": [100, 10], "volume": [1, 1],
+                          "lastPrice": [1, 1], "bid": [1, 1], "ask": [1, 1]})
+check("yf_options: atm_strike 最近", _yfo.atm_strike([90, 100, 110], 101.0) == 100.0)
+_mp, _ = _yfo.max_pain(_syn_calls, _syn_puts)
+check("yf_options: max_pain 正确", _mp == 100.0)
+check("yf_options: call GEX > 0", _yfo.net_gex_at(100, _syn_calls, _syn_puts.iloc[0:0], 30 / 365) > 0)
+_c1 = pd.DataFrame({"strike": [100.0], "iv": [0.5], "oi": [10.0]})
+_p1 = pd.DataFrame({"strike": [100.0], "iv": [0.5], "oi": [10.0]})
+check("yf_options: 同 OI 同 IV 时 call/put 抵消", abs(_yfo.net_gex_at(100, _c1, _p1, 30 / 365)) < 1e-6)
+_res = _yfo.analyze(_syn_calls, _syn_puts, 100.0, "2027-01-30", 30)
+check("yf_options.analyze 输出关键字段",
+      all(k in _res for k in ("atm_iv", "pcr_oi", "max_pain", "net_gex_bn", "gamma_flip")))
+check("yf_options: pcr_oi = put/call", abs(_res["pcr_oi"] - 110 / 110) < 1e-6)
+_rpt = _yfo.format_report({**_res, "symbol": "X.US", "as_of": "t"})
+check("yf_options.format_report 含 MaxPain/GEX", "Max Pain" in _rpt and "GEX" in _rpt)
+
+_vix_txt = "Date,OPEN,HIGH,LOW,CLOSE\n12/23/2026,15.5,16.0,15.2,15.68\n12/24/2026,15.68,15.69,14.69,14.82\n"
+_vdf = _mc.parse_vix_csv(_vix_txt)
+check("macro: VIX CSV 解析", len(_vdf) == 2 and abs(float(_vdf["close"].iloc[-1]) - 14.82) < 1e-6)
+_vs = _mc.summarize_vix(_vdf)
+check("macro: VIX 摘要 日变动", _vs["close"] == 14.82 and abs(_vs["chg_1d"] + 0.86) < 1e-6)
+_y_txt = 'Date,"1 Mo","3 Mo","2 Yr","10 Yr","30 Yr"\n12/24/2026,4.35,4.46,4.85,5.04,5.43\n'
+_ydf = _mc.parse_yield_csv(_y_txt)
+_ys = _mc.summarize_yield(_ydf)
+check("macro: 收益率列归一化", list(_ydf.columns) == ["1m", "3m", "2y", "10y", "30y"])
+check("macro: 10y-2y 利差", abs(_ys["spread_10y_2y"] - 0.19) < 1e-6)
+
+_fake_sub = {"cik": "0001045810", "name": "NVIDIA CORP",
+             "filings": {"recent": {
+                 "form": ["8-K", "4", "10-Q"],
+                 "filingDate": ["2026-12-09", "2026-12-16", "2026-10-20"],
+                 "reportDate": ["2026-12-07", None, "2026-09-30"],
+                 "acceptanceDateTime": ["2026-12-09T06:00:00.000Z", None, None],
+                 "items": ["5.02,9.01", "", ""],
+                 "accessionNumber": ["0001045810-26-000100", "0001045810-26-000101", "0001045810-26-000102"],
+                 "primaryDocument": ["nvda-20261207.htm", "x.xml", "nvda-20260930.htm"]}}}
+_rows = _sec.recent_rows(_fake_sub, forms=["8-K"], days=None, limit=10)
+check("sec: recent_rows 按 form 过滤", len(_rows) == 1 and _rows[0]["form"] == "8-K")
+check("sec: 8-K item 映射", _rows[0]["item_desc"][0] == "董事/高管离职或任命")
+check("sec: 文档 URL 拼接",
+      _rows[0]["url"] == "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000100/nvda-20261207.htm")
+_facts = {"facts": {"us-gaap": {"Revenues": {"units": {"USD": [
+    {"end": "2025-10-26", "val": 100, "form": "10-Q", "fy": 2026, "fp": "Q3", "filed": "2025-12-01"},
+    {"end": "2025-10-26", "val": 101, "form": "10-Q", "fy": 2026, "fp": "Q3", "filed": "2026-01-05"},
+    {"end": "2026-10-25", "val": 115, "form": "10-Q", "fy": 2027, "fp": "Q3", "filed": "2026-12-09"},
+]}}}}}
+_ser = _sec.series_from_facts(_facts, "Revenues")
+check("sec: series 去重保留最新 filed", len(_ser) == 2 and _ser[0]["val"] == 101 and _ser[-1]["val"] == 115)
+check("sec: fundamentals 默认映射", _sec.fundamentals("X.US", _facts)["metrics"]["revenue"]["latest"]["val"] == 115)
+
 print(f"\n结果：{PASS} 通过 / {FAIL} 失败")
 sys.exit(1 if FAIL else 0)

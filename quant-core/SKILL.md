@@ -16,6 +16,9 @@ description: 量化底层数据层。提供 Longbridge 数据适配、技术指�
 | A股涨停价 / 港股每手 / 交易成本 | `markets.py` |
 | 校验数据真假（防脏数据） | `verify.py` |
 | 财经日历 / 7x24 快讯 / 资讯（金十 MCP） | `jin10_client.py` |
+| 期权链结构：ATM IV / OI 墙 / Max Pain / GEX 估算（yfinance，无 OPRA 时） | `yf_options.py` |
+| 宏观：CBOE VIX 历史 / 国债收益率曲线（无 key） | `macro_client.py` |
+| SEC EDGAR：8-K 申报日历 / 财报 XBRL 原值（无 key） | `sec_client.py` |
 
 ## 核心 API
 
@@ -52,6 +55,27 @@ python3 verify.py --symbol NVDA.US
 
 跨源校验：kline 收盘 vs quote 现价（容差 2%）。
 
+## 补充数据源（2026-12-29 新增，全部免费、无 key）
+
+| 脚本 | 数据 | 关键输出 | 边界 |
+|---|---|---|---|
+| `yf_options.py` | yfinance 期权链 | ATM IV、IV skew、Put/Call OI、OI 墙、Max Pain、净 GEX 估算、Gamma 翻转价 | Yahoo 延迟 ~15 分钟、非官方接口（可能 429）；IV 对低流动性合约不可靠；GEX 是「做市商 long call / short put」假设下的估算，非交易所公布值 |
+| `macro_client.py` | CBOE VIX CSV + 美国财政部收益率 CSV | VIX 最新/20 日均/一年分位；1M–30Y 全曲线 + 10y-2y / 10y-3m 利差 | 只覆盖 VIX 与国债收益率；不含 CPI/非农（用金十 `list_calendar`） |
+| `sec_client.py` | SEC EDGAR（submissions / XBRL companyfacts） | 近 N 天 8-K 列表（含 item 编号+含义+原文链接）；营收/净利/EPS/经营利润/毛利/资产/现金 的 as-filed 时序 | 只有 SEC 注册主体（美股）；recent 仅 ~1000 条申报；XBRL 原始标签不做归一化；需 `SEC_USER_AGENT` 环境变量（含联系方式） |
+
+```bash
+python3 yf_options.py --symbol NVDA.US --expiry 2027-01-15   # 期权链结构（--list 看到期日，--json 输出）
+python3 macro_client.py all                                   # VIX + 收益率快照
+python3 sec_client.py --symbol NVDA.US --facts                # 8-K 日历 + 财报原值
+```
+
+口径说明：
+- `yf_options` 是 **OPRA 的替代（非等价）**：能算 GEX/MaxPain 的结构估计，但不是实时报价；
+  真要做期权定价/下单，仍需 OPRA（Longbridge 订阅）或 ThetaData/Massive。
+- `sec_client` 的 8-K `items` 是 SEC 固定事件编号（2.02 业绩、5.02 高管变动、8.01 其他），不是新闻摘要。
+- `macro_client` 的收益率按年下载；跨年需分别取。
+- 读 parquet 需要 `pyarrow`（若接入 marketparquet 数据）。
+
 ## 三条约束
 
 1. **单一数据源只能作为提示，不能作为交易依据**
@@ -64,4 +88,6 @@ python3 verify.py --symbol NVDA.US
 
 ## 依赖
 
-无。这是最底层，不依赖其他 quant skill。
+- 必需：pandas、numpy
+- 可选：`yfinance`（`yf_options.py`）；`pyarrow`（读 parquet 数据，如 marketparquet）
+- 这是最底层，不依赖其他 quant skill。

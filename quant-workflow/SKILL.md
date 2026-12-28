@@ -255,6 +255,11 @@ python3 ../quant-signals/scripts/news_audit.py --symbol NVDA.US --top 5
 python3 ../quant-core/scripts/jin10_client.py calendar --star 3
 python3 ../quant-signals/scripts/news_audit.py --symbol NVDA.US --jin10   # 官网新闻 + 金十快讯
 
+# 补充数据源（2026-12-29 新增，无 key）
+python3 ../quant-core/scripts/yf_options.py --symbol NVDA.US --expiry 2027-01-15  # ATM IV / OI 墙 / MaxPain / GEX 估算
+python3 ../quant-core/scripts/macro_client.py all                                  # VIX 历史 + 国债收益率
+python3 ../quant-core/scripts/sec_client.py --symbol NVDA.US --facts               # 8-K 日历 + 财报 XBRL 原值
+
 # 事件日价位表（2026-12-23 新增）：结构位/ATR/σ → L1-L3 分层触发 + 证伪位
 python3 ../quant-signals/scripts/event_levels.py --symbol ANT.US --event-date 2026-12-21 --iv 0.839
 ```

@@ -202,7 +202,10 @@ if pcr < 0.5:
 | 资金流（分钟级） | ✅ 可用 |
 | 市场情绪温度 | ✅ 可用（含历史序列） |
 | 期权 PCR、行权价列表 | ✅ 可用（默认不取，`--options` 开启） |
-| 期权 IV / OI / MaxPain / Wall | ❌ 需 OPRA 权限，模块已预留 `_has_opra()` |
+| 期权 IV / OI / MaxPain / Wall | ❌ 需 OPRA 权限，模块已预留 `_has_opra()` → **替代**：`yf_options.py`（yfinance，延迟 15 分钟） |
+| 期权链结构估算（ATM IV / OI 墙 / MaxPain / GEX） | ✅ `yf_options.py`（Yahoo，非官方、非实盘报价） |
+| 宏观（VIX 历史 / 国债收益率曲线） | ✅ `macro_client.py`（CBOE / 财政部 CSV，无 key） |
+| SEC EDGAR（8-K 日历 / 财报 XBRL 原值） | ✅ `sec_client.py`（免费，无 key） |
 | K 线指定日期范围 | ❌ 报 `301607`，改用 `--count` |
 | 金十 MCP：财经日历 / 7x24 快讯 / 资讯 / 宏观品种 | ✅ 已接入（token 在本机 `~/.workbuddy/mcp.json`，**不进仓库**） |
 
@@ -268,6 +271,25 @@ python3 quant-signals/scripts/news_audit.py --symbol NVDA.US --jin10   # 审计�
 
 **边界**：① 行情不含美股个股（个股行情/K 线仍用 Longbridge）；② 快讯只有一段话，只作线索，
 原文在返回的 `url`；③ 日历只有当前自然周；④ token 未配置/失效时 `--jin10` 静默跳过，不阻断主审计。
+
+### 三个无 key 补充数据源（2026-12-29 新增）
+
+补上「无 OPRA」「没有宏观序列」「没有申报原文」三个长期缺口，全部免费、不需要 API key：
+
+| 脚本 | 来源 | 输出 | 边界 |
+|---|---|---|---|
+| `quant-core/scripts/yf_options.py` | yfinance（Yahoo Finance） | ATM IV / IV skew / Put-Call OI / OI 墙 / Max Pain / 净 GEX 估算 / Gamma 翻转价 | 延迟 ~15 分钟、非官方接口（可能 429）；IV 对低流动性合约不可靠；GEX 按「做市商 long call / short put」假设估算，非交易所公布值 |
+| `quant-core/scripts/macro_client.py` | CBOE VIX CSV + 美国财政部收益率 CSV | VIX 最新/20 日均/一年分位；1M–30Y 全曲线 + 10y−2y / 10y−3m 利差 | 只有 VIX 与国债收益率；不含 CPI/非农（用金十 `list_calendar`） |
+| `quant-core/scripts/sec_client.py` | SEC EDGAR（submissions / companyfacts） | 近 N 天 8-K（item 编号+含义+原文 URL）；营收/净利/EPS/经营利润/毛利/资产/现金 的 as-filed 时序 | 仅 SEC 注册主体；`recent` 约最近 1000 条申报；XBRL 不做归一化；需 `SEC_USER_AGENT` |
+
+```bash
+python3 quant-core/scripts/yf_options.py --symbol NVDA.US --expiry 2027-01-15
+python3 quant-core/scripts/macro_client.py all
+python3 quant-core/scripts/sec_client.py --symbol NVDA.US --facts
+```
+
+> ⚠️ `yf_options` 是 **OPRA 的替代（非等价）**：能算 GEX / MaxPain 结构估计，但不是实时报价；
+> 真要做期权定价/下单，仍需 OPRA（Longbridge 订阅）或 ThetaData / Massive。
 
 ---
 
