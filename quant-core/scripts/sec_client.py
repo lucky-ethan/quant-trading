@@ -12,7 +12,7 @@
 
 必须设置 User-Agent（SEC 要求，含联系方式）：
     export SEC_USER_AGENT="quant-research yourname@example.com"
-    未设置时用默认值（可能被 SEC 限速/拒绝）
+    或写一行到 ~/.workbuddy/sec_user_agent（本机文件，不进仓库）；都没有时用默认值
 
 数据边界
 --------
@@ -84,7 +84,21 @@ class SecDataError(RuntimeError):
 # ---------------------------------------------------------------- 配置 / 缓存 / HTTP
 
 def _ua() -> str:
-    return os.environ.get("SEC_USER_AGENT") or "quant-research/1.0 (personal research; contact@example.com)"
+    """SEC 要求的 User-Agent（含联系方式）。优先级：
+    环境变量 SEC_USER_AGENT → 本机文件 ~/.workbuddy/sec_user_agent（一行，可选） → 默认值。
+    """
+    env = (os.environ.get("SEC_USER_AGENT") or "").strip()
+    if env:
+        return env
+    try:
+        p = Path.home() / ".workbuddy" / "sec_user_agent"
+        if p.exists():
+            s = p.read_text(encoding="utf-8").strip()
+            if s:
+                return s
+    except Exception:
+        pass
+    return "quant-research/1.0 (personal research; contact@example.com)"
 
 
 def _get_json(url: str, timeout: int = 30, retries: int = 2) -> dict:
