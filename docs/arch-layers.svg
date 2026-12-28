@@ -1063,7 +1063,7 @@
 <rect x="517" y="223.0" width="42" height="42" rx="11" fill="#7c3aed" fill-opacity="0.10"/>
 <g transform="translate(526,232.0)"><path d="M4 5a2 2 0 0 1 2-2h12v18H6a2 2 0 0 1-2-2V5zM8 7h8M8 11h6" fill="none" stroke="#7c3aed" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></g>
 <text x="578" y="237.0" font-size="15" font-weight="700" fill="#31205e" letter-spacing="-0.3">quant-history</text>
-<text x="578" y="258.0" font-size="11.8" fill="#5f4b8f">历史：快照 · 经验库 · 决策日志</text>
+<text x="578" y="258.0" font-size="11.7" fill="#5f4b8f">历史：快照 · 经验库 · 决策日志</text>
 <rect x="677.4" y="216" width="90.6" height="18" rx="9" fill="#7c3aed" fill-opacity="0.10"/>
 <text x="722.6999999999999" y="229" text-anchor="middle" font-size="10" font-weight="600" fill="#7c3aed">依赖 workflow</text>
 <rect x="160" y="324" width="280" height="80" rx="10" ry="10" fill="#ffffff" filter="url(#card)"/>
@@ -1073,7 +1073,7 @@
 <rect x="177" y="343.0" width="42" height="42" rx="11" fill="#059669" fill-opacity="0.10"/>
 <g transform="translate(186,352.0)"><path d="M3 17l4-6 3 4 4-8 3 5 4-7" fill="none" stroke="#059669" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></g>
 <text x="238" y="357.0" font-size="15" font-weight="700" fill="#064e3b" letter-spacing="-0.3">quant-signals</text>
-<text x="238" y="378.0" font-size="11.8" fill="#3f7264">市况 · 战法 · 闸门 · 新闻审计</text>
+<text x="238" y="378.0" font-size="11.6" fill="#3f7264">市况 · 战法 · 闸门 · 新闻审计</text>
 <rect x="500" y="324" width="280" height="80" rx="10" ry="10" fill="#ffffff" filter="url(#card)"/>
 <rect x="500" y="324" width="280" height="80" rx="10" ry="10" fill="url(#g-green)" stroke="#059669" stroke-opacity="0.32" stroke-width="1"/>
 <clipPath id="cp-pf"><rect x="500" y="324" width="280" height="80" rx="10" ry="10"/></clipPath>
@@ -1089,7 +1089,7 @@
 <rect x="353" y="463.0" width="42" height="42" rx="11" fill="#475569" fill-opacity="0.10"/>
 <g transform="translate(362,472.0)"><path d="M4 6c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3zM4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3" fill="none" stroke="#475569" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></g>
 <text x="414" y="477.0" font-size="15" font-weight="700" fill="#1e293b" letter-spacing="-0.3">quant-core</text>
-<text x="414" y="498.0" font-size="11.8" fill="#5b6b80">数据 · 指标 · 规则 · 校验 · 客户端</text>
+<text x="414" y="498.0" font-size="10.2" fill="#5b6b80">数据 · 指标 · 规则 · 校验 · 客户端</text>
 <rect x="574.2" y="456" width="37.8" height="18" rx="9" fill="#475569" fill-opacity="0.10"/>
 <text x="593.1" y="469" text-anchor="middle" font-size="10" font-weight="600" fill="#475569">零依赖</text>
 <rect x="160" y="564" width="280" height="80" rx="10" ry="10" fill="#ffffff" filter="url(#card)"/>
@@ -1099,7 +1099,7 @@
 <rect x="177" y="583.0" width="42" height="42" rx="11" fill="#0891b2" fill-opacity="0.10"/>
 <g transform="translate(186,592.0)"><path d="M7 18h10a4 4 0 0 0 .5-8 6 6 0 0 0-11.5 1.5A3.5 3.5 0 0 0 7 18z" fill="none" stroke="#0891b2" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></g>
 <text x="238" y="597.0" font-size="15" font-weight="700" fill="#0a3d4a" letter-spacing="-0.3">Longbridge CLI</text>
-<text x="238" y="618.0" font-size="11.8" fill="#3d6b78">主源：行情 · K线 · 新闻 · PCR</text>
+<text x="238" y="618.0" font-size="11.4" fill="#3d6b78">主源：行情 · K线 · 新闻 · PCR</text>
 <rect x="390.2" y="576" width="37.8" height="18" rx="9" fill="#0891b2" fill-opacity="0.10"/>
 <text x="409.09999999999997" y="589" text-anchor="middle" font-size="10" font-weight="600" fill="#0891b2">已订阅</text>
 <rect x="500" y="564" width="280" height="80" rx="10" ry="10" fill="#ffffff" filter="url(#card)"/>
@@ -1109,10 +1109,10 @@
 <rect x="517" y="583.0" width="42" height="42" rx="11" fill="#0891b2" fill-opacity="0.10"/>
 <g transform="translate(526,592.0)"><path d="M7 18h10a4 4 0 0 0 .5-8 6 6 0 0 0-11.5 1.5A3.5 3.5 0 0 0 7 18z" fill="none" stroke="#0891b2" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></g>
 <text x="578" y="597.0" font-size="15" font-weight="700" fill="#0a3d4a" letter-spacing="-0.3">补充数据源</text>
-<text x="578" y="618.0" font-size="11.8" fill="#3d6b78">金十 · yfinance · CBOE · SEC</text>
-<rect x="717.0" y="576" width="51.0" height="18" rx="9" fill="#0891b2" fill-opacity="0.10"/>
-<text x="742.5" y="589" text-anchor="middle" font-size="10" font-weight="600" fill="#0891b2">无 key</text>
+<text x="578" y="618.0" font-size="9.5" fill="#3d6b78">金十 · Finnhub · 期权 · 宏观 · SEC</text>
+<rect x="730.2" y="576" width="37.8" height="18" rx="9" fill="#0891b2" fill-opacity="0.10"/>
+<text x="749.1" y="589" text-anchor="middle" font-size="10" font-weight="600" fill="#0891b2">免费档</text>
 <text x="30" y="42" font-size="14" font-weight="700" fill="#334155" letter-spacing="0.6">五层架构 · 六个 skill</text>
 <rect x="30" y="50" width="26" height="3" rx="1.5" fill="#2563eb"/>
-<text x="480.0" y="680" text-anchor="middle" font-size="11.5" fill="#94a3b8">实线 = 强依赖　虚线 = 编排层可选调用　·　数据源全部免费 / 无 key（除 Longbridge 订阅）</text>
+<text x="480.0" y="680" text-anchor="middle" font-size="11.5" fill="#94a3b8">实线 = 强依赖　虚线 = 编排层可选调用　·　数据源均为免费档（Longbridge 需订阅行情；金十 / Finnhub 需本机 token，不入库）</text>
 </svg>

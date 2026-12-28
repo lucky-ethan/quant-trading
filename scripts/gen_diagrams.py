@@ -85,7 +85,7 @@ DIAGRAMS = {
              "s": "主源：行情 · K线 · 新闻 · PCR", "tag": "已订阅"},
             {"id": "d2", "x": 500, "y": 564, "w": 280, "h": 80, "c": "cyan",
              "icon": "cloud", "t": "补充数据源",
-             "s": "金十 · yfinance · CBOE · SEC", "tag": "无 key"},
+             "s": "金十 · Finnhub · 期权 · 宏观 · SEC", "tag": "免费档"},
         ],
         "edges": [
             {"a": "co", "b": "sg", "mode": "left"},
@@ -98,7 +98,7 @@ DIAGRAMS = {
             {"a": "d1", "b": "co", "mode": "up", "via": 0.5},
             {"a": "d2", "b": "co", "mode": "up", "via": 0.3},
         ],
-        "note": "实线 = 强依赖　虚线 = 编排层可选调用　·　数据源全部免费 / 无 key（除 Longbridge 订阅）",
+        "note": "实线 = 强依赖　虚线 = 编排层可选调用　·　数据源均为免费档（Longbridge 需订阅行情；金十 / Finnhub 需本机 token，不入库）",
     },
 
     "data-flow": {
@@ -109,11 +109,11 @@ DIAGRAMS = {
             {"id": "lb", "x": 30, "y": 50, "w": 220, "h": 84, "c": "slate",
              "icon": "cloud", "t": "Longbridge CLI", "s": "主源：行情 · K线 · 新闻", "tag": ""},
             {"id": "aux", "x": 30, "y": 190, "w": 220, "h": 84, "c": "cyan",
-             "icon": "cloud", "t": "补充数据源", "s": "金十 · 期权 · 宏观 · SEC", "tag": ""},
+             "icon": "cloud", "t": "补充数据源", "s": "金十 · Finnhub · 期权 · 宏观", "tag": ""},
             {"id": "da", "x": 280, "y": 50, "w": 220, "h": 84, "c": "cyan",
              "icon": "gate", "t": "data_adapter", "s": "缓存 · 降级 · 校验", "tag": ""},
             {"id": "cl", "x": 280, "y": 190, "w": 220, "h": 84, "c": "cyan",
-             "icon": "gate", "t": "补充客户端", "s": "金十 · 期权 · 宏观 · SEC", "tag": ""},
+             "icon": "gate", "t": "补充客户端 / MCP", "s": "金十 · Finnhub · 期权 · 宏观", "tag": ""},
 
             {"id": "ind", "x": 540, "y": 14, "w": 230, "h": 62, "c": "green",
              "icon": "chart", "t": "indicators", "s": "ADX · ATR · RSI · Hurst", "tag": ""},
@@ -161,7 +161,7 @@ DIAGRAMS = {
             {"a": "lm", "b": "vr", "mode": "down", "via": 0.5},
             {"a": "vr", "b": "ev", "mode": "straight"},
         ],
-        "note": "实线 = 主链路　虚线 = 无 key 补充源（延迟 / 估算，见 docs/data-sources.md）",
+        "note": "实线 = 主链路　虚线 = 补充源（延迟 / 估算 / 限额，见 docs/data-sources.md）　Finnhub / 金十 MCP 只在对话中由模型直接调用",
     },
 
     "methodology": {
@@ -202,6 +202,19 @@ DIAGRAMS = {
 
 def _esc(t: str) -> str:
     return html.escape(t or "", quote=True)
+
+
+def _text_w(t: str, size: float) -> float:
+    """粗略估算文本宽度：CJK 按 1em，拉丁/符号按 0.56em。"""
+    return sum(size * (1.0 if ord(ch) > 127 else 0.56) for ch in (t or ""))
+
+
+def _fit(t: str, avail: float, base: float, floor: float = 9.0) -> float:
+    """文本超出可用宽度时等比缩小字号，下限 floor（避免溢出节点）。"""
+    w = _text_w(t, base)
+    if w <= avail or w <= 0:
+        return base
+    return max(floor, round(base * avail / w, 1))
 
 
 def render_svg(name: str, spec: dict) -> str:
@@ -335,15 +348,20 @@ def render_svg(name: str, spec: dict) -> str:
 
         if small:
             cx = x + nw / 2
-            o.append(f'<text x="{cx}" y="{y + nh/2 - 6}" text-anchor="middle" font-size="13.5" '
+            ts = _fit(n["t"], nw - 16, 13.5, 11.5)
+            ss = _fit(n["s"], nw - 16, 11.5, 9.5)
+            o.append(f'<text x="{cx}" y="{y + nh/2 - 6}" text-anchor="middle" font-size="{ts}" '
                      f'font-weight="600" fill="{c["txt"]}">{_esc(n["t"])}</text>')
-            o.append(f'<text x="{cx}" y="{y + nh/2 + 15}" text-anchor="middle" font-size="11.5" '
+            o.append(f'<text x="{cx}" y="{y + nh/2 + 15}" text-anchor="middle" font-size="{ss}" '
                      f'fill="{c["sub"]}">{_esc(n["s"])}</text>')
         else:
             tx, ty = x + 78, y + nh / 2 - 7
-            o.append(f'<text x="{tx}" y="{ty}" font-size="15" font-weight="700" '
+            avail = nw - 78 - 12
+            ts = _fit(n["t"], avail, 15, 12)
+            ss = _fit(n["s"], avail, 11.8, 9.5)
+            o.append(f'<text x="{tx}" y="{ty}" font-size="{ts}" font-weight="700" '
                      f'fill="{c["txt"]}" letter-spacing="-0.3">{_esc(n["t"])}</text>')
-            o.append(f'<text x="{tx}" y="{ty + 21}" font-size="11.8" '
+            o.append(f'<text x="{tx}" y="{ty + 21}" font-size="{ss}" '
                      f'fill="{c["sub"]}">{_esc(n["s"])}</text>')
 
         if n.get("tag"):

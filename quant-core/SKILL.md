@@ -19,6 +19,7 @@ description: 量化底层数据层。提供 Longbridge 数据适配、技术指�
 | 期权链结构：ATM IV / OI 墙 / Max Pain / GEX 估算（yfinance，无 OPRA 时） | `yf_options.py` |
 | 宏观：CBOE VIX 历史 / 国债收益率曲线（无 key） | `macro_client.py` |
 | SEC EDGAR：8-K 申报日历 / 财报 XBRL 原值（无 key） | `sec_client.py` |
+| 分析师预期趋势 / 内部人交易 / 财报 surprise / 估值与同业（Finnhub MCP） | 对话中直接调 `finnhub_get_*`（无脚本） |
 
 ## 核心 API
 
@@ -55,7 +56,7 @@ python3 verify.py --symbol NVDA.US
 
 跨源校验：kline 收盘 vs quote 现价（容差 2%）。
 
-## 补充数据源（2026-12-29 新增，全部免费、无 key）
+## 补充数据源（2026-12-29，免费档）
 
 | 脚本 | 数据 | 关键输出 | 边界 |
 |---|---|---|---|
@@ -81,6 +82,13 @@ python3 sec_client.py --symbol NVDA.US --facts                # 8-K 日历 + 财
 export SEC_USER_AGENT="quant-research you@example.com"     # 推荐写进 ~/.zshenv
 # 或者：echo 'quant-research you@example.com' > ~/.workbuddy/sec_user_agent
 ```
+
+**MCP 补充源**（无脚本，对话里由模型直接调工具；装法 / 排障见 `docs/tools-setup.md`）：
+
+| MCP | 工具 | 补什么 | 边界 |
+|---|---|---|---|
+| `jin10` | `list_calendar` / `search_flash` / `list_news` … | 本周财经日历、7x24 中文快讯、资讯 | 不含美股个股行情；脚本侧用 `jin10_client.py` |
+| `finnhub` | `finnhub_get_recommendations` / `get_insider_activity` / `get_earnings` / `get_company` / `get_news` / `get_quote` / `search_symbols` | 分析师评级趋势、内部人 Form 4/5 + MSPR、财报 actual vs estimate（免费 4 季）+ 日历、估值与同业、公司/市场新闻 | **仅美股**、免费档 60 次/分；**报价/K 线仍以 Longbridge 为准** |
 
 ## 三条约束
 

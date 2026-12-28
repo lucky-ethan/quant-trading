@@ -26,6 +26,7 @@
 | 源 | 脚本 | 补什么 | 怎么用 | 边界（必须写进报告） |
 |---|---|---|---|---|
 | **金十 MCP** `jin10` | `quant-core/scripts/jin10_client.py` + `news_audit.py --jin10` | 本周财经日历（star/actual/consensus/affect）、7x24 中文快讯（覆盖个股）、资讯文章、宏观品种报价（金/油/汇/指数 97 个） | `jin10_client.py calendar --star 3` · `flash NVDA` · `news 关键词` | 行情**不含美股个股**；快讯只有一段话；日历仅当前自然周；token 在本机 `~/.workbuddy/mcp.json`（不进仓库） |
+| **Finnhub MCP** `finnhub` | 无脚本（WorkBuddy 对话里直接调 `finnhub_get_*`） | 分析师评级趋势（按月 buy/hold/sell 家数）、内部人交易 Form 4/5 + 月度情绪（MSPR）、财报 history（actual vs estimate + surprise）/ 日历、公司 profile + 估值 + 同业、公司/市场新闻、代码检索 | 对话中调用 `finnhub_get_recommendations` / `get_insider_activity` / `get_earnings` / `get_company` / `get_news` / `get_quote` / `search_symbols` | 免费档 **60 次/分钟、仅美股**（国际代码 `.TO` 等报 `not_us_or_paid`）；财报 history 免费仅 4 个季度、calendar 约 1 个月历史；新闻是聚合源非官方公告；**不作为行情主源**（报价/K 线仍用 Longbridge）；key 在本机 `~/.workbuddy/mcp.json`（不进仓库）；需 Node ≥24，装法见 [`tools-setup.md`](tools-setup.md) |
 | **yfinance 期权链** | `quant-core/scripts/yf_options.py` | ATM IV、IV skew、Put/Call OI、OI 墙、Max Pain、净 GEX 估算、Gamma 翻转价 | `yf_options.py --symbol NVDA.US --expiry 2027-01-15` | Yahoo 非官方接口、延迟 ~15 分钟、可能 429；IV 对低流动性合约不可靠；GEX 按「做市商 long call / short put」假设估算，**非交易所公布值**；是 OPRA 的替代（非等价） |
 | **CBOE VIX 历史** | `quant-core/scripts/macro_client.py` | VIX 日线（1990→今）、20 日均、一年分位 | `macro_client.py vix --days 30` | 仅 VIX；无宏观修订（要 ALFRED 才有 point-in-time） |
 | **美国财政部收益率** | `quant-core/scripts/macro_client.py` | 1M–30Y 全曲线日度、10y−2y / 10y−3m 利差 | `macro_client.py yields --year 2026` | 按年下载；跨年要分别取 |
@@ -57,12 +58,20 @@ echo 'quant-research you@example.com' > ~/.workbuddy/sec_user_agent   # 或本�
 1. **期权实时报价 / 历史 IV、OI、GEX** → 现在只有 yfinance 延迟估算；要精确需 OPRA（Longbridge 订阅）或 ThetaData / Massive
 2. **去幸存者偏差的宽池** → 回测只能用手工池（有选择偏差）；marketparquet（$79 一次性）是最便宜解法
 3. **分钟 / 逐笔历史** → Longbridge 只有最近 ~1000 根；Databento / marketparquet 可补
-4. **基本面历史 / point-in-time** → SEC companyfacts 可做 as-filed 但需自清洗；Sharadar SF1 更省事
-5. **13F / 空头** → SEC 13F 可自己解析；FINRA / Nasdaq short-interest 免费但双月、滞后 7 个交易日
+4. **基本面历史 / point-in-time** → SEC companyfacts 可做 as-filed 但需自清洗；Sharadar SF1 更省事（Finnhub 免费档只有 4 个季度财报 history，不够回测）
+5. **13F / 空头** → SEC 13F 可自己解析；FINRA / Nasdaq short-interest 免费但双月、滞后 7 个交易日（**内部人交易**已由 Finnhub 补上）
 6. **指数成分调整日历** → 无结构化接口；靠新闻（`index_event` 词档）+ 人工整理
 
-## 四、取数纪律
+## 四、补充源怎么装、怎么验
+
+安装步骤、MCP 配置模板（金十 / Finnhub）、Finnhub 的 Node ≥24 坑、自检与排障 → **[`tools-setup.md`](tools-setup.md)**。
+
+- 金十 token、Finnhub key 都只在 `~/.workbuddy/mcp.json`（权限 600）；SEC 邮箱只在 `~/.zshenv` / `~/.workbuddy/sec_user_agent`
+- `python3 quant-workflow/scripts/doctor.py` 的【5】只报「有没有配置」，**不打印密钥**
+
+## 五、取数纪律
 
 - 所有补充源都必须在报告的「数据边界」里写明：延迟 / 快照 / 估算 / 覆盖范围
 - 补充源 **只做取数与确定性计算**，判断留给模型（与 `no-data-no-analysis.md` 一致）
-- 未在服务器/仓库里硬编码任何 key；金十 token 只在 `~/.workbuddy/mcp.json`，SEC 邮箱只在 `~/.zshenv` / `~/.workbuddy/sec_user_agent`
+- 未在服务器/仓库里硬编码任何 key；金十 token / Finnhub key 只在 `~/.workbuddy/mcp.json`，SEC 邮箱只在 `~/.zshenv` / `~/.workbuddy/sec_user_agent`
+- **Finnhub 与 Longbridge 冲突时以 Longbridge 为准**（Finnhub 只补 Longbridge 没有的：分析师预期、内部人、财报 surprise、估值与同业）

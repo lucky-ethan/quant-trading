@@ -1076,7 +1076,7 @@
 <rect x="47" y="71.0" width="42" height="42" rx="11" fill="#475569" fill-opacity="0.10"/>
 <g transform="translate(56,80.0)"><path d="M7 18h10a4 4 0 0 0 .5-8 6 6 0 0 0-11.5 1.5A3.5 3.5 0 0 0 7 18z" fill="none" stroke="#475569" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></g>
 <text x="108" y="85.0" font-size="15" font-weight="700" fill="#1e293b" letter-spacing="-0.3">Longbridge CLI</text>
-<text x="108" y="106.0" font-size="11.8" fill="#5b6b80">主源：行情 · K线 · 新闻</text>
+<text x="108" y="106.0" font-size="10.2" fill="#5b6b80">主源：行情 · K线 · 新闻</text>
 <rect x="30" y="190" width="220" height="84" rx="10" ry="10" fill="#ffffff" filter="url(#card)"/>
 <rect x="30" y="190" width="220" height="84" rx="10" ry="10" fill="url(#g-cyan)" stroke="#0891b2" stroke-opacity="0.32" stroke-width="1"/>
 <clipPath id="cp-aux"><rect x="30" y="190" width="220" height="84" rx="10" ry="10"/></clipPath>
@@ -1084,7 +1084,7 @@
 <rect x="47" y="211.0" width="42" height="42" rx="11" fill="#0891b2" fill-opacity="0.10"/>
 <g transform="translate(56,220.0)"><path d="M7 18h10a4 4 0 0 0 .5-8 6 6 0 0 0-11.5 1.5A3.5 3.5 0 0 0 7 18z" fill="none" stroke="#0891b2" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></g>
 <text x="108" y="225.0" font-size="15" font-weight="700" fill="#0a3d4a" letter-spacing="-0.3">补充数据源</text>
-<text x="108" y="246.0" font-size="11.8" fill="#3d6b78">金十 · 期权 · 宏观 · SEC</text>
+<text x="108" y="246.0" font-size="9.5" fill="#3d6b78">金十 · Finnhub · 期权 · 宏观</text>
 <rect x="280" y="50" width="220" height="84" rx="10" ry="10" fill="#ffffff" filter="url(#card)"/>
 <rect x="280" y="50" width="220" height="84" rx="10" ry="10" fill="url(#g-cyan)" stroke="#0891b2" stroke-opacity="0.32" stroke-width="1"/>
 <clipPath id="cp-da"><rect x="280" y="50" width="220" height="84" rx="10" ry="10"/></clipPath>
@@ -1099,8 +1099,8 @@
 <rect x="280" y="190" width="5" height="84" fill="#0891b2" clip-path="url(#cp-cl)"/>
 <rect x="297" y="211.0" width="42" height="42" rx="11" fill="#0891b2" fill-opacity="0.10"/>
 <g transform="translate(306,220.0)"><path d="M12 3l8 4v6c0 4-3.5 7-8 8-4.5-1-8-4-8-8V7l8-4z" fill="none" stroke="#0891b2" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></g>
-<text x="358" y="225.0" font-size="15" font-weight="700" fill="#0a3d4a" letter-spacing="-0.3">补充客户端</text>
-<text x="358" y="246.0" font-size="11.8" fill="#3d6b78">金十 · 期权 · 宏观 · SEC</text>
+<text x="358" y="225.0" font-size="15" font-weight="700" fill="#0a3d4a" letter-spacing="-0.3">补充客户端 / MCP</text>
+<text x="358" y="246.0" font-size="9.5" fill="#3d6b78">金十 · Finnhub · 期权 · 宏观</text>
 <rect x="540" y="14" width="230" height="62" rx="10" ry="10" fill="#ffffff" filter="url(#card)"/>
 <rect x="540" y="14" width="230" height="62" rx="10" ry="10" fill="url(#g-green)" stroke="#059669" stroke-opacity="0.32" stroke-width="1"/>
 <clipPath id="cp-ind"><rect x="540" y="14" width="230" height="62" rx="10" ry="10"/></clipPath>
@@ -1108,7 +1108,7 @@
 <rect x="557" y="24.0" width="42" height="42" rx="11" fill="#059669" fill-opacity="0.10"/>
 <g transform="translate(566,33.0)"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2" fill="none" stroke="#059669" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></g>
 <text x="618" y="38.0" font-size="15" font-weight="700" fill="#064e3b" letter-spacing="-0.3">indicators</text>
-<text x="618" y="59.0" font-size="11.8" fill="#3f7264">ADX · ATR · RSI · Hurst</text>
+<text x="618" y="59.0" font-size="9.9" fill="#3f7264">ADX · ATR · RSI · Hurst</text>
 <rect x="540" y="84" width="230" height="62" rx="10" ry="10" fill="#ffffff" filter="url(#card)"/>
 <rect x="540" y="84" width="230" height="62" rx="10" ry="10" fill="url(#g-green)" stroke="#059669" stroke-opacity="0.32" stroke-width="1"/>
 <clipPath id="cp-rg"><rect x="540" y="84" width="230" height="62" rx="10" ry="10"/></clipPath>
@@ -1140,7 +1140,7 @@
 <rect x="557" y="304.0" width="42" height="42" rx="11" fill="#059669" fill-opacity="0.10"/>
 <g transform="translate(566,313.0)"><path d="M8 8h8v8H8zM4 10h4M4 14h4M16 10h4M16 14h4M10 4v4M14 4v4M10 16v4M14 16v4" fill="none" stroke="#059669" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></g>
 <text x="618" y="318.0" font-size="15" font-weight="700" fill="#064e3b" letter-spacing="-0.3">yf_options</text>
-<text x="618" y="339.0" font-size="11.8" fill="#3f7264">IV · OI · MaxPain · GEX</text>
+<text x="618" y="339.0" font-size="9.9" fill="#3f7264">IV · OI · MaxPain · GEX</text>
 <rect x="540" y="364" width="230" height="62" rx="10" ry="10" fill="#ffffff" filter="url(#card)"/>
 <rect x="540" y="364" width="230" height="62" rx="10" ry="10" fill="url(#g-green)" stroke="#059669" stroke-opacity="0.32" stroke-width="1"/>
 <clipPath id="cp-na"><rect x="540" y="364" width="230" height="62" rx="10" ry="10"/></clipPath>
@@ -1148,7 +1148,7 @@
 <rect x="557" y="374.0" width="42" height="42" rx="11" fill="#059669" fill-opacity="0.10"/>
 <g transform="translate(566,383.0)"><path d="M4 5a2 2 0 0 1 2-2h12v18H6a2 2 0 0 1-2-2V5zM8 7h8M8 11h6" fill="none" stroke="#059669" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></g>
 <text x="618" y="388.0" font-size="15" font-weight="700" fill="#064e3b" letter-spacing="-0.3">news_audit</text>
-<text x="618" y="409.0" font-size="11.8" fill="#3f7264">密度 · 正文 · 金十快讯</text>
+<text x="618" y="409.0" font-size="11.4" fill="#3f7264">密度 · 正文 · 金十快讯</text>
 <rect x="540" y="434" width="230" height="62" rx="10" ry="10" fill="#ffffff" filter="url(#card)"/>
 <rect x="540" y="434" width="230" height="62" rx="10" ry="10" fill="url(#g-green)" stroke="#059669" stroke-opacity="0.32" stroke-width="1"/>
 <clipPath id="cp-ms"><rect x="540" y="434" width="230" height="62" rx="10" ry="10"/></clipPath>
@@ -1156,7 +1156,7 @@
 <rect x="557" y="444.0" width="42" height="42" rx="11" fill="#059669" fill-opacity="0.10"/>
 <g transform="translate(566,453.0)"><path d="M4 5a2 2 0 0 1 2-2h12v18H6a2 2 0 0 1-2-2V5zM8 7h8M8 11h6" fill="none" stroke="#059669" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></g>
 <text x="618" y="458.0" font-size="15" font-weight="700" fill="#064e3b" letter-spacing="-0.3">macro / sec</text>
-<text x="618" y="479.0" font-size="11.8" fill="#3f7264">VIX · 收益率 · 8-K · 财务</text>
+<text x="618" y="479.0" font-size="9.5" fill="#3f7264">VIX · 收益率 · 8-K · 财务</text>
 <rect x="820" y="140" width="210" height="110" rx="10" ry="10" fill="#ffffff" filter="url(#card)"/>
 <rect x="820" y="140" width="210" height="110" rx="10" ry="10" fill="url(#g-blue)" stroke="#2563eb" stroke-opacity="0.32" stroke-width="1"/>
 <clipPath id="cp-sc"><rect x="820" y="140" width="210" height="110" rx="10" ry="10"/></clipPath>
@@ -1171,8 +1171,8 @@
 <rect x="820" y="330" width="5" height="100" fill="#d97706" clip-path="url(#cp-vr)"/>
 <rect x="837" y="359.0" width="42" height="42" rx="11" fill="#d97706" fill-opacity="0.10"/>
 <g transform="translate(846,368.0)"><path d="M12 3l8 4v6c0 4-3.5 7-8 8-4.5-1-8-4-8-8V7l8-4z" fill="none" stroke="#d97706" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></g>
-<text x="898" y="373.0" font-size="15" font-weight="700" fill="#5c3306" letter-spacing="-0.3">validate_report</text>
-<text x="898" y="394.0" font-size="11.8" fill="#8f6420">章节 · 边界 · 禁用词</text>
+<text x="898" y="373.0" font-size="14.3" font-weight="700" fill="#5c3306" letter-spacing="-0.3">validate_report</text>
+<text x="898" y="394.0" font-size="10.7" fill="#8f6420">章节 · 边界 · 禁用词</text>
 <rect x="1060" y="120" width="200" height="110" rx="10" ry="10" fill="#ffffff" filter="url(#card)"/>
 <rect x="1060" y="120" width="200" height="110" rx="10" ry="10" fill="url(#g-purple)" stroke="#7c3aed" stroke-opacity="0.32" stroke-width="1"/>
 <clipPath id="cp-lm"><rect x="1060" y="120" width="200" height="110" rx="10" ry="10"/></clipPath>
@@ -1191,5 +1191,5 @@
 <text x="1138" y="399.0" font-size="11.8" fill="#5f4b8f">状态 → 仓位权限</text>
 <text x="30" y="42" font-size="14" font-weight="700" fill="#334155" letter-spacing="0.6">数据流：从数据源到判断</text>
 <rect x="30" y="50" width="26" height="3" rx="1.5" fill="#2563eb"/>
-<text x="645.0" y="520" text-anchor="middle" font-size="11.5" fill="#94a3b8">实线 = 主链路　虚线 = 无 key 补充源（延迟 / 估算，见 docs/data-sources.md）</text>
+<text x="645.0" y="520" text-anchor="middle" font-size="11.5" fill="#94a3b8">实线 = 主链路　虚线 = 补充源（延迟 / 估算 / 限额，见 docs/data-sources.md）　Finnhub / 金十 MCP 只在对话中由模型直接调用</text>
 </svg>

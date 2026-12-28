@@ -360,6 +360,45 @@ doc.add("A", "ok", "fine")
 check("ok 项不进修复清单", len(doc.fix_hint()) == 0)
 doc.SILENT = False
 
+# MCP 配置摘要（只报有没有配置，不泄露密钥）
+import json as _json, tempfile as _tf
+with _tf.TemporaryDirectory() as td:
+    _mp = Path(td) / "mcp.json"
+    _mp.write_text(_json.dumps({"mcpServers": {
+        "jin10": {"serverUrl": "https://mcp.jin10.com/mcp",
+                  "headers": {"Authorization": "Bearer sk-secret-1"}},
+        "finnhub": {"command": "/nonexistent/node", "args": ["/nonexistent/index.js"],
+                    "env": {"FINNHUB_API_KEY": "sk-secret-2"}},
+    }}), encoding="utf-8")
+    _ov = doc.mcp_overview(_mp)
+    check("mcp_overview 读到 server 列表", set(_ov["servers"]) == {"jin10", "finnhub"})
+    check("mcp_overview 不输出密钥值", "sk-secret" not in _json.dumps(_ov))
+    check("jin10 识别为 http 且鉴权已设置",
+          _ov["servers"]["jin10"]["type"] == "http" and _ov["servers"]["jin10"]["has_auth"])
+    check("finnhub 识别为 stdio 且有 key",
+          _ov["servers"]["finnhub"]["type"] == "stdio" and _ov["servers"]["finnhub"]["has_auth"])
+    check("缺文件时 exists=False", doc.mcp_overview(Path(td) / "nope.json")["exists"] is False)
+
+    # check_mcp：缺 key / 找不到命令 → warn（不 fail）；诊断文本不含密钥
+    _bad = Path(td) / "bad.json"
+    _bad.write_text(_json.dumps({"mcpServers": {
+        "finnhub": {"command": "/nonexistent/node", "args": [], "env": {}},
+    }}), encoding="utf-8")
+    doc.SILENT = True; doc.results.clear(); doc._seen_fix.clear()
+    doc.check_mcp(_bad)
+    _names = {r["name"]: r for r in doc.results}
+    check("check_mcp 缺 key 报 warn 不报 fail",
+          _names["MCP Finnhub"]["status"] == "warn" and "FINNHUB_API_KEY" in _names["MCP Finnhub"]["detail"])
+    check("check_mcp 未配 jin10 报 warn", _names["MCP 金十"]["status"] == "warn")
+
+    doc.results.clear(); doc._seen_fix.clear()
+    doc.check_mcp(_mp)
+    _names = {r["name"]: r for r in doc.results}
+    check("check_mcp 命令不存在报 warn",
+          _names["MCP Finnhub"]["status"] == "warn" and "找不到可执行文件" in _names["MCP Finnhub"]["detail"])
+    check("check_mcp 诊断不含密钥", "sk-secret" not in _json.dumps(doc.results, ensure_ascii=False))
+    doc.SILENT = False
+
 
 print("== 平台无关定位 ==")
 import os as _os, tempfile as _tf, shutil as _sh

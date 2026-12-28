@@ -16,6 +16,7 @@
   6. 五个 skill 目录是否齐全
   7. 各 skill 的 bootstrap 能否正确加载依赖
   8. 配置文件是否就绪（缺的会给出生成命令）
+  9. WorkBuddy 自定义 MCP（可选补充源：金十 / Finnhub）—— 只报是否已配置，不打印密钥
 """
 from __future__ import annotations
 
@@ -272,6 +273,95 @@ def check_configs():
     return ok
 
 
+# ---------------------------------------------------------------- 9. MCP（可选补充源）
+
+def mcp_overview(path: Path | None = None) -> dict:
+    """读取 WorkBuddy 自定义 MCP 配置的摘要。
+
+    只报告「有没有配置 / 鉴权字段是否非空」，**绝不返回任何密钥值**。
+    """
+    p = Path(path).expanduser() if path else Path.home() / ".workbuddy" / "mcp.json"
+    out: dict = {"path": str(p), "exists": p.exists(), "error": "", "servers": {}}
+    if not p.exists():
+        return out
+    try:
+        data = json.loads(p.read_text(encoding="utf-8"))
+    except Exception as e:  # noqa: BLE001
+        out["error"] = f"JSON 解析失败（{type(e).__name__}）"
+        return out
+    for name, cfg in (data.get("mcpServers") or {}).items():
+        if not isinstance(cfg, dict):
+            continue
+        env = cfg.get("env") if isinstance(cfg.get("env"), dict) else {}
+        hdr = cfg.get("headers") if isinstance(cfg.get("headers"), dict) else {}
+        url = str(cfg.get("url") or cfg.get("serverUrl") or "")
+        out["servers"][str(name)] = {
+            "type": cfg.get("type") or ("http" if url else "stdio"),
+            "url": url,
+            "command": str(cfg.get("command") or ""),
+            "args": [str(a) for a in (cfg.get("args") or [])],
+            "has_auth": any(bool(v) for v in hdr.values())
+                        or bool(env.get("FINNHUB_API_KEY") or env.get("JIN10_TOKEN")),
+        }
+    return out
+
+
+def _node_major(cmd: str) -> int | None:
+    """返回 node 可执行文件的主版本号；不是 node 或跑不起来返回 None。"""
+    try:
+        r = subprocess.run([cmd, "-v"], capture_output=True, text=True, timeout=8)
+        v = (r.stdout or "").strip().lstrip("v")
+        return int(v.split(".")[0]) if v else None
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def check_mcp(mcp_path: Path | None = None):
+    """可选补充源：金十 MCP（远程 HTTP）与 Finnhub MCP（本地 stdio）。缺失只 warn，不 fail。"""
+    ov = mcp_overview(mcp_path)
+    if not ov["exists"]:
+        add("MCP 配置", "warn", "未找到 ~/.workbuddy/mcp.json（可选：金十 / Finnhub 不可用）",
+            "参考 docs/tools-setup.md 配置；token / key 只放本机文件（权限 600）")
+        return True
+    if ov["error"]:
+        add("MCP 配置", "warn", ov["error"], "检查 ~/.workbuddy/mcp.json 是否为合法 JSON")
+        return True
+
+    servers = ov["servers"]
+    guide = "按 docs/tools-setup.md 写入 ~/.workbuddy/mcp.json → 完全退出重启 WorkBuddy → 连接器管理页点「信任」"
+
+    j = servers.get("jin10")
+    if j and j["has_auth"]:
+        add("MCP 金十", "ok", "已配置（远程 HTTP，token 已设置）")
+    else:
+        add("MCP 金十", "warn", "未配置：本周日历 / 7x24 快讯不可用（主链路不受影响）", guide)
+
+    f = servers.get("finnhub")
+    if not f:
+        add("MCP Finnhub", "warn", "未配置：分析师预期 / 内部人交易 / 财报 surprise 不可用", guide)
+        return True
+    if not f["has_auth"]:
+        add("MCP Finnhub", "warn", "缺 FINNHUB_API_KEY",
+            "finnhub.io 免费注册后，把 key 填进 mcp.json 的 finnhub.env.FINNHUB_API_KEY")
+        return True
+    cmd = f["command"]
+    resolved = shutil.which(cmd) or (cmd if os.path.exists(os.path.expanduser(cmd)) else None)
+    if not resolved:
+        add("MCP Finnhub", "warn", f"找不到可执行文件：{cmd or '(空)'}", guide)
+        return True
+    entry = f["args"][0] if f["args"] else ""
+    if entry and not os.path.exists(os.path.expanduser(entry)):
+        add("MCP Finnhub", "warn", f"入口文件不存在：{entry}", guide)
+        return True
+    major = _node_major(resolved) if os.path.basename(resolved).lower().startswith("node") else None
+    if major is not None and major < 24:
+        add("MCP Finnhub", "warn", f"Node v{major} < 24，finnhub-mcp-server 起不来",
+            "改用 Node ≥24 的绝对路径做 command（docs/tools-setup.md §五）")
+        return True
+    add("MCP Finnhub", "ok", "已配置（本地 stdio" + (f"，Node v{major}" if major else "") + "）")
+    return True
+
+
 # ---------------------------------------------------------------- 主流程
 
 def main():
@@ -305,6 +395,10 @@ def main():
 
     print("【4】配置文件")
     cfg_ok = check_configs()
+    print()
+
+    print("【5】MCP 补充源（可选）")
+    check_mcp()
     print()
 
     fails = [r for r in results if r["status"] == "fail"]

@@ -255,10 +255,15 @@ python3 ../quant-signals/scripts/news_audit.py --symbol NVDA.US --top 5
 python3 ../quant-core/scripts/jin10_client.py calendar --star 3
 python3 ../quant-signals/scripts/news_audit.py --symbol NVDA.US --jin10   # 官网新闻 + 金十快讯
 
-# 补充数据源（2026-12-29 新增，无 key）
+# 补充数据源（2026-12-29，免费档）
 python3 ../quant-core/scripts/yf_options.py --symbol NVDA.US --expiry 2027-01-15  # ATM IV / OI 墙 / MaxPain / GEX 估算
 python3 ../quant-core/scripts/macro_client.py all                                  # VIX 历史 + 国债收益率
 python3 ../quant-core/scripts/sec_client.py --symbol NVDA.US --facts               # 8-K 日历 + 财报 XBRL 原值（需 SEC_USER_AGENT 或 ~/.workbuddy/sec_user_agent）
+
+# Finnhub MCP（2026-12-29 新增，无脚本）：对话中调 finnhub_get_recommendations /
+#   get_insider_activity / get_earnings / get_company / get_news / get_quote / search_symbols
+#   补：分析师评级趋势、内部人交易、财报 surprise、估值与同业；仅美股、60 次/分；报价仍用 Longbridge
+#   装法与 Node ≥24 坑见 docs/tools-setup.md
 
 # 事件日价位表（2026-12-23 新增）：结构位/ATR/σ → L1-L3 分层触发 + 证伪位
 python3 ../quant-signals/scripts/event_levels.py --symbol ANT.US --event-date 2026-12-21 --iv 0.839

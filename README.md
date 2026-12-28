@@ -4,7 +4,7 @@
 
 不是"AI 选股神器"。这个项目最想做的事，是帮你**避免犯大错**，而不是承诺收益。
 
-[![Tests](https://img.shields.io/badge/tests-237%20passed-brightgreen)]()
+[![Tests](https://img.shields.io/badge/tests-passing-brightgreen)]()
 [![Python](https://img.shields.io/badge/python-3.10%2B-blue)]()
 [![License](https://img.shields.io/badge/license-MIT-green)]()
 
@@ -150,7 +150,7 @@ if pcr < 0.5:
 > 可编辑源：[`docs/arch-layers.drawio`](docs/arch-layers.drawio) — 用 draw.io 打开可改结构、配色、文字
 >
 > 2026-12 更新：加入 **`quant-history`**（历史借鉴，与 workflow 平级、消费其产物）和**数据源层**
-> （Longbridge 主源 + 4 个免费补充源：金十 / yfinance / CBOE · 财政部 / SEC）。
+> （Longbridge 主源 + 5 个免费补充源：金十 / Finnhub / yfinance / CBOE · 财政部 / SEC）。
 
 | Skill | 一句话 | 单独可用 |
 |---|---|---|
@@ -170,9 +170,9 @@ if pcr < 0.5:
 
 > 可编辑源：[`docs/data-flow.drawio`](docs/data-flow.drawio)
 >
-> 2026-12 更新：补充源（金十 MCP / yfinance 期权 / CBOE · 财政部 / SEC EDGAR）经各自 client 接入
+> 2026-12 更新：补充源（金十 MCP / Finnhub MCP / yfinance 期权 / CBOE · 财政部 / SEC EDGAR）经各自 client 或 MCP 接入
 > → `news_audit` / `yf_options` / `macro` · `sec` → `scan.py` → 模型判断 → `validate_report` → 证据台账。
-> 数据源边界见 [`docs/data-sources.md`](docs/data-sources.md)。
+> 数据源边界见 [`docs/data-sources.md`](docs/data-sources.md)，装法见 [`docs/tools-setup.md`](docs/tools-setup.md)。
 
 ---
 
@@ -213,6 +213,7 @@ if pcr < 0.5:
 | SEC EDGAR（8-K 日历 / 财报 XBRL 原值） | ✅ `sec_client.py`（免费，无 key） |
 | K 线指定日期范围 | ❌ 报 `301607`，改用 `--count` |
 | 金十 MCP：财经日历 / 7x24 快讯 / 资讯 / 宏观品种 | ✅ 已接入（token 在本机 `~/.workbuddy/mcp.json`，**不进仓库**） |
+| Finnhub MCP：分析师预期 / 内部人交易 / 财报 surprise / 估值与同业 / 公司新闻 | ✅ 已接入（免费 key 在本机 `~/.workbuddy/mcp.json`；仅美股、60 次/分钟；**不作行情主源**） |
 
 ### 数据质量校验
 
@@ -276,6 +277,28 @@ python3 quant-signals/scripts/news_audit.py --symbol NVDA.US --jin10   # 审计�
 
 **边界**：① 行情不含美股个股（个股行情/K 线仍用 Longbridge）；② 快讯只有一段话，只作线索，
 原文在返回的 `url`；③ 日历只有当前自然周；④ token 未配置/失效时 `--jin10` 静默跳过，不阻断主审计。
+
+### Finnhub MCP：分析师预期 · 内部人交易 · 财报 surprise（2026-12-29 新增）
+
+补 Longbridge 弱/没有的四块：**卖方评级趋势、内部人交易、财报 actual vs estimate、估值与同业**。
+
+**接入**：WorkBuddy 自定义 MCP `finnhub`（本地 stdio，`@cyanheads/finnhub-mcp-server`，免费 API key 在
+[`finnhub.io`](https://finnhub.io/register) 注册）。key 只放本机 `~/.workbuddy/mcp.json`（权限 600），**不进仓库**。
+⚠️ 该包要求 **Node ≥24**，WorkBuddy 自带 npx 是 Node 22 会起不来 —— 改法（绝对路径 node + 固定目录安装）见
+[`docs/tools-setup.md`](docs/tools-setup.md) §五。
+
+| 工具 | 补什么 | 免费档边界 |
+|---|---|---|
+| `finnhub_get_recommendations` | 每月 strong-buy / buy / hold / sell / strong-sell 家数（看评级**迁移方向**，不只看均值） | — |
+| `finnhub_get_insider_activity` | `transactions`：Form 4/5 逐笔（默认 90 天）；`sentiment`：月度内部人情绪 MSPR | 单次约 100 行，不保证完整 |
+| `finnhub_get_earnings` | `history`：过去季度 actual/estimate EPS + surprise；`calendar`：日期窗口内财报 | history 免费 **4 个季度**；calendar 约 1 个月历史 |
+| `finnhub_get_company` | profile、P/E / P/B / EPS / 52 周区间 / beta / 股息率 / 利润率 / 增速、同业 | 仅美股 |
+| `finnhub_get_news` | `company`：单标的新闻（标题/来源/时间/摘要/URL）；`market`：general / forex / crypto / merger | 聚合新闻，非官方公告 |
+| `finnhub_get_quote` | 现价 / 涨跌 / OHLC / 前收 + 是否盘中实时（与 Longbridge 交叉校验用） | 仅美股 |
+| `finnhub_search_symbols` | 公司名 / 代码片段 → 代码 | — |
+
+**边界**：① **只美股**，国际代码报 `not_us_or_paid`；② 免费档 60 次/分钟，财报历史只有 4 个季度，**不能用来回测**；
+③ 报价/K 线/资金流仍以 Longbridge 为准，冲突时信 Longbridge；④ 目前在对话里由模型直接调用，脚本链路（`scan.py` / `news_audit.py`）**尚未接入**。
 
 ### 三个无 key 补充数据源（2026-12-29 新增）
 
@@ -591,8 +614,11 @@ FactorMiner / AlphaChain 的设计，取舍记录见 [`docs/industry-practice.md
 | **yfinance** | ≥0.2 | ❌ 可选 | `yf_options.py`：期权链 ATM IV / OI / MaxPain / GEX 估算 |
 | **pyarrow** | ≥14 | ❌ 可选 | 读 parquet（如 marketparquet 归档） |
 | **SEC_USER_AGENT** | 真实邮箱 | ❌ 可选 | `sec_client.py` 的 User-Agent（环境变量或 `~/.workbuddy/sec_user_agent`） |
+| **金十 MCP** | token | ❌ 可选 | WorkBuddy 自定义 MCP `jin10`：财经日历 / 7x24 快讯（`jin10_client.py` 读 `~/.workbuddy/mcp.json`） |
+| **Finnhub MCP** | 免费 API key + **Node ≥24** | ❌ 可选 | WorkBuddy 自定义 MCP `finnhub`：分析师预期 / 内部人 / 财报 surprise / 估值同业 |
+| **Node.js** | ≥24 | ❌ 可选 | **仅** Finnhub MCP 需要（包依赖 `(?-i:...)` 正则，Node 22 起不来） |
 
-**不需要**：TA-Lib、数据库、Jinja2、Node.js。必需依赖只有标准库 + pandas/numpy；上面三个是可选的补充数据源。
+**不需要**：TA-Lib、数据库、Jinja2。必需依赖只有标准库 + pandas/numpy + Longbridge CLI；其余（yfinance 期权 / CBOE · 财政部 / SEC / 金十 / Finnhub）都是可选的补充源。**工具装法、MCP 配置模板与排障 → [`docs/tools-setup.md`](docs/tools-setup.md)**。
 
 ### 安装
 
@@ -615,15 +641,17 @@ longbridge auth login
 python3 quant-workflow/scripts/doctor.py
 ```
 
-`doctor.py` 会检查 8 类：Python 版本、pandas/numpy、Longbridge 安装、登录状态、数据连通、五个 skill 完整性、跨 skill 依赖、配置文件就绪度。
+`doctor.py` 会检查 8 类必需项 + 1 类可选项（MCP 补充源：金十 / Finnhub 是否已配置，**只报状态不打印密钥**）。
 
 **每一项失败都会给出可直接执行的修复命令。**
+
+可选补充源（金十 / Finnhub MCP、yfinance、SEC UA）的安装与配置见 **[`docs/tools-setup.md`](docs/tools-setup.md)**。
 
 ### 首次运行
 
 ```bash
 # 测试
-cd quant-workflow/tests && python3 test_all.py     # 237 条断言（+ history 31 条）
+cd quant-workflow/tests && python3 test_all.py     # 自测全部断言（+ history 自测）
 
 # 个股扫描
 cd ../scripts && python3 scan.py --symbols NVDA.US --market US
@@ -1297,7 +1325,7 @@ python3 quant-research/scripts/swing_edge_study.py --universe sector --no-turtle
 ### 数据源的诚实
 
 - Longbridge 是**主**数据源（行情/K线/资金流/新闻），**没有多源 fallback**
-- 免费补充源（yfinance 期权链 / CBOE / 财政部 / SEC EDGAR / 金十 MCP）都各自有延迟、限流、口径边界（见 [`docs/data-sources.md`](docs/data-sources.md)），**不是实时报价**
+- 免费补充源（yfinance 期权链 / CBOE / 财政部 / SEC EDGAR / 金十 MCP / Finnhub MCP）都各自有延迟、限流、口径边界（见 [`docs/data-sources.md`](docs/data-sources.md)），**不是实时报价**
 - 期权数据在无 OPRA 权限时**只有估算**（`yf_options.py`），下单前仍以券商实际报价为准
 
 ---
