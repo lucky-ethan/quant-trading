@@ -251,6 +251,10 @@ python3 scan.py --symbols NVDA.US --no-smart-money  # 跳过资金流/情绪
 #   单标的 scan.py 会自动附带；多标的加 --news-audit
 python3 ../quant-signals/scripts/news_audit.py --symbol NVDA.US --top 5
 
+# 金十 MCP（2026-12-28 新增）：本周财经日历 / 7x24 快讯（中文）
+python3 ../quant-core/scripts/jin10_client.py calendar --star 3
+python3 ../quant-signals/scripts/news_audit.py --symbol NVDA.US --jin10   # 官网新闻 + 金十快讯
+
 # 事件日价位表（2026-12-23 新增）：结构位/ATR/σ → L1-L3 分层触发 + 证伪位
 python3 ../quant-signals/scripts/event_levels.py --symbol ANT.US --event-date 2026-12-21 --iv 0.839
 ```

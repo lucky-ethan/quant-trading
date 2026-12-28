@@ -195,10 +195,14 @@ API 返回 200 但数据被截断，用截断数据算 ADX/MA 会全错且不自
 ```bash
 python3 ../../quant-signals/scripts/news_audit.py --symbol NVDA.US --top 5
 # 单标的 scan.py 会自动附带；多标的加 --news-audit
+python3 ../../quant-signals/scripts/news_audit.py --symbol NVDA.US --jin10   # 附带金十快讯
+python3 ../../quant-core/scripts/jin10_client.py calendar --star 3           # 本周 3 星及以上事件
 ```
 
-三步读法（缺一不可）：
+读法（缺一不可）：
 
+0. **先看本周日历**（`jin10_client.py calendar --star 3`，金十 MCP）：有没有 CPI / PCE / FOMC / 非农
+   级事件在本周、今天已公布的是超预期还是不及预期 → 决定「今天该不该交易」
 1. **看密度**：`新闻密集`（近 48h ≥ max(6, 4×日均)）→ 标题全览逐条扫
 2. **看标题全览**：即使没进必读清单，也要扫一眼有没有「钱 / 监管 / 竞争 / 供给」类标题
 3. **看正文摘录**：判断 利多 / 利空 / 中性，以及 **已定价 / 未定价**
@@ -207,6 +211,9 @@ python3 ../../quant-signals/scripts/news_audit.py --symbol NVDA.US --top 5
 4. **指数事件**（`index_event` 线索：纳入/再平衡/被动买盘）→ 先看 `news_audit` 抽出的
    `$X billion` 买盘线索，再按 `analysis-framework.md`「指数纳入/被动买盘」四问：
    权重 / 金额 / 生效日 / **短期（是否已定价、卖事实） vs 长期（中性偏多、不改基本面）**
+
+5. **金十快讯（补充源，`--jin10`）**：中文 7x24 快讯，覆盖个股（Longbridge 新闻只有英文标题为主）。
+   只作线索：一段话 + url，要深挖用 `jin10_client.py news <关键词>`（文章）或 `get_news <id>`。
 
 写进报告：`## 重大新闻核对`（必填，≥3 条，逐条标方向和定价状态）。
 `validate_report.py` 会卡：缺章节 / 缺方向 / 缺定价状态都判不合格。

@@ -255,8 +255,33 @@ def price_context(symbol: str, provider=None) -> dict:
 
 # ---------------------------------------------------------------- 主函数
 
+def _jin10_flash(symbol: str, days: int, flags: dict, limit: int = 8) -> list[dict]:
+    """金十快讯补充（2026-12-28 新增）：按标的搜中文快讯，评分并按相关度排序。
+
+    失败一律静默返回 []（MCP 不可用不应阻断主审计）。
+    """
+    try:
+        import jin10_client as j10
+        items = j10.search_flash_for_symbol(symbol, limit=30, days=days)
+    except Exception:
+        return []
+    out: list[dict] = []
+    for it in items:
+        sc = score_item({"title": "", "content": it.get("content", "")}, flags)
+        out.append({
+            "time": it.get("time", ""),
+            "content": str(it.get("content") or "").replace("\n", " ").strip(),
+            "url": it.get("url", ""),
+            "score": sc["score"],
+            "words": sc["words"][:4],
+        })
+    out.sort(key=lambda x: (x.get("score", 0), x.get("time", "")), reverse=True)
+    return out[:limit]
+
+
 def audit(symbol: str, top: int = 5, days: int = 5,
-          with_body: bool = True, excerpt: int = 420, list_max: int = 30) -> dict:
+          with_body: bool = True, excerpt: int = 420, list_max: int = 30,
+          with_jin10: bool = False) -> dict:
     items = fetch_news(symbol, count=40, days=days)
     flags = ev_mod.load_flags()
     if with_body and items:
@@ -297,6 +322,9 @@ def audit(symbol: str, top: int = 5, days: int = 5,
             hints.append({**h, "title": str(it.get("title") or "")[:80]})
     hints = hints[:6]
 
+    # 金十快讯补充（可选）：中文 7x24 快讯，覆盖个股；仅作线索，判断仍由模型做
+    jin10_flash = _jin10_flash(symbol, days, flags) if with_jin10 else []
+
     return {
         "symbol": symbol,
         "as_of": datetime.now().strftime("%Y-%m-%d %H:%M"),
@@ -311,6 +339,7 @@ def audit(symbol: str, top: int = 5, days: int = 5,
             "words": it["_score"].get("index_event", [])[:4],
         } for it in idx_items[:6]],
         "passive_flow_hints": hints,
+        "jin10_flash": jin10_flash,
         # 标题全览：即使排名没进 top，模型也能看到标题并决定要不要读正文
         "headlines": [{
             "at": str(it.get("published_at") or "")[5:16],
@@ -362,6 +391,15 @@ def format_digest(res: dict) -> str:
         L.append(f"  {i}) [{it['at']}] {it['title']}{w}")
         if it["excerpt"]:
             L.append(f"     正文：{it['excerpt']}")
+    jf = res.get("jin10_flash") or []
+    if jf:
+        L.append(f"  ── 📡 金十快讯补充 {len(jf)} 条（中文快讯，相关度优先）──")
+        for it in jf:
+            tt = str(it.get("time") or "")[5:16].replace("T", " ")
+            c = str(it.get("content") or "").replace("\n", " ")
+            w = ("  ← " + " ".join(it.get("words") or [])) if it.get("words") else ""
+            L.append(f"    [{tt}] {c[:160]}{'…' if len(c) > 160 else ''}{w}")
+        L.append("    ↑ 金十快讯只有一段话，原文链接在 json 的 url 字段；要深挖用 jin10_client.py news <关键词>")
     L.append("  ↑ 以上只是事实摘录。利多/利空/中性、已定价/未定价，由模型判断后写入报告「重大新闻核对」；"
              "指数纳入/被动买盘要另写「短期（是否已定价）vs 长期（中性偏多）」。")
     return "\n".join(L)
@@ -376,6 +414,7 @@ def main():
     ap.add_argument("--excerpt", type=int, default=420, help="正文摘录字符数（默认 420）")
     ap.add_argument("--list-max", type=int, default=30, dest="list_max", help="标题全览最多显示条数（默认 30）")
     ap.add_argument("--no-body", action="store_true", dest="no_body", help="不抓正文（只看标题）")
+    ap.add_argument("--jin10", action="store_true", help="附带金十快讯（需已配置 jin10 MCP token）")
     ap.add_argument("--json", action="store_true")
     a = ap.parse_args()
     syms = ([a.symbol] if a.symbol else []) + (a.symbols or [])
@@ -385,7 +424,7 @@ def main():
     out = []
     for s in syms:
         r = audit(s, top=a.top, days=a.days, with_body=not a.no_body,
-                  excerpt=a.excerpt, list_max=a.list_max)
+                  excerpt=a.excerpt, list_max=a.list_max, with_jin10=a.jin10)
         out.append(r)
         if not a.json:
             print(format_digest(r))

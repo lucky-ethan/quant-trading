@@ -15,6 +15,7 @@ description: 量化底层数据层。提供 Longbridge 数据适配、技术指�
 | 算 ADX / ATR / RSI / Hurst / 布林 | `indicators.py` |
 | A股涨停价 / 港股每手 / 交易成本 | `markets.py` |
 | 校验数据真假（防脏数据） | `verify.py` |
+| 财经日历 / 7x24 快讯 / 资讯（金十 MCP） | `jin10_client.py` |
 
 ## 核心 API
 

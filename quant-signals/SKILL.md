@@ -60,6 +60,11 @@ cr = crowding.assess("NVDA.US")       # 崩溃风险 高/中/低
 取最新几篇**正文**并输出「标题全览 + 必读摘录」。起因：ANT 的 9009 亿承诺支出
 与 MITNC 代码级封锁都不在标题词表里，只看标题永远漏。
 
+**金十快讯补充（2026-12-28 新增）**：`news_audit.py --jin10` 会额外按标的搜金十 7x24 快讯
+（中文、覆盖个股，需本机配置 jin10 MCP token），在摘要末尾输出「📡 金十快讯补充」段。
+`quant-core/scripts/jin10_client.py` 也可单独查本周财经日历（`calendar --star 3`）与文章。
+快讯只有一段话，只作线索；判断仍由模型做。
+
 **指数事件**：`news_flags.json` 的 `index_event` 词档（纳指/标普/纳入/再平衡/被动买盘）在
 `events.check` 里只提示不降级；`news_audit.py` 会输出 `index_events` 线索并抽取
 `$X billion` 被动买盘金额 —— 用来判断「短期是否已定价（卖事实）vs 长期是否中性偏多」。

@@ -461,6 +461,8 @@ def main():
                     help="附加新闻审计（抓正文+算密度+必读清单）；单标的默认开启，多标的需显式指定")
     ap.add_argument("--news-top", type=int, default=5, dest="news_top",
                     help="新闻审计每个标的抓正文的条数（默认 5）")
+    ap.add_argument("--jin10", action="store_true",
+                    help="新闻审计附带金十快讯（需已配置 jin10 MCP token；2026-12-28 新增）")
     args = ap.parse_args()
 
     p = get_provider()
@@ -663,7 +665,8 @@ def main():
             print("\n" + "=" * 64)
             for sym in symbols:
                 try:
-                    print(na_mod.format_digest(na_mod.audit(sym, top=args.news_top)))
+                    print(na_mod.format_digest(na_mod.audit(sym, top=args.news_top,
+                                                             with_jin10=args.jin10)))
                     print()
                 except Exception as e:
                     print(f"[新闻审计] {sym} 失败：{type(e).__name__}: {str(e)[:80]}")

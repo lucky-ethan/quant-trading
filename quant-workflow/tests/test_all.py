@@ -898,5 +898,46 @@ check("event_levels 三档=回撤/ATR/前低（排序后）",
 check("event_levels 分层三档降序", _lv["short"]["l1"] > _lv["short"]["l2"] > _lv["short"]["l3"])
 check("event_levels 1σ>0 且含形态提示", bool(_lv["sigma1"]) and "V 型" in _el.format_levels(_lv, "X"))
 
+
+# ── 金十 MCP 客户端（jin10_client，2026-12-28 新增）──
+import inspect as _inspect
+import jin10_client as _j10
+
+check("jin10: keywords_for 含代码与中文别名",
+      "NVDA" in _j10.keywords_for("NVDA.US") and "英伟达" in _j10.keywords_for("NVDA.US"))
+check("jin10: SSE 响应解析",
+      _j10._parse_body('event: message\ndata: {"jsonrpc":"2.0","id":1,"result":{"ok":true}}\n')
+      .get("result", {}).get("ok") is True)
+check("jin10: 纯 JSON 响应解析", _j10._parse_body('{"a":1}') == {"a":1})
+check("jin10: _data 拆包", _j10._data({"status": 200, "data": {"x": 1}}) == {"x": 1})
+check("jin10: format_calendar 带星级",
+      "★★★" in _j10.format_calendar([{"title": "CPI", "star": 3, "pub_time": "2026-12-30 21:30"}]))
+check("jin10: format_flash 截断长文本",
+      len(_j10.format_flash([{"time": "2026-12-28T22:30:41+08:00", "content": "x" * 500}],
+                            width=120).splitlines()[1]) < 300)
+_orig_lc = _j10.list_calendar
+_j10.list_calendar = lambda: [{"title": "A", "star": 4}, {"title": "B", "star": 1}]
+try:
+    _hl = _j10.calendar_highlights(3)
+finally:
+    _j10.list_calendar = _orig_lc
+check("jin10: calendar_highlights 过滤星级", len(_hl) == 1 and _hl[0]["title"] == "A")
+check("news_audit.audit 支持 with_jin10",
+      "with_jin10" in _inspect.signature(_na.audit).parameters)
+_j10_src = {
+    "symbol": "X.US", "as_of": "2026-12-28 22:00", "days": 5, "total": 3,
+    "burst": {"burst": False, "recent_24h": 1, "recent_48h": 2,
+              "baseline_per_day": 2.0, "threshold": 8.0},
+    "price": {"chg1_pct": -2.1, "chg5_pct": -3.0, "atr_pct": 5.0,
+              "vol_ratio": 1.0, "price_move": False},
+    "flagged_count": 0, "headlines": [], "must_read": [],
+    "jin10_flash": [{"time": "2026-12-28T22:30:41+08:00", "content": "英伟达跌2.1%",
+                     "words": ["M:出口管制"], "score": 1}],
+}
+_d2j = _na.format_digest(_j10_src)
+check("digest 输出金十快讯补充段", "金十快讯补充" in _d2j and "英伟达跌2.1%" in _d2j)
+check("无 jin10 数据时不出现金十段",
+      "金十快讯补充" not in _na.format_digest(dict(_j10_src, jin10_flash=[])))
+
 print(f"\n结果：{PASS} 通过 / {FAIL} 失败")
 sys.exit(1 if FAIL else 0)

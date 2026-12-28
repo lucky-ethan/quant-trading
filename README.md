@@ -204,6 +204,7 @@ if pcr < 0.5:
 | 期权 PCR、行权价列表 | ✅ 可用（默认不取，`--options` 开启） |
 | 期权 IV / OI / MaxPain / Wall | ❌ 需 OPRA 权限，模块已预留 `_has_opra()` |
 | K 线指定日期范围 | ❌ 报 `301607`，改用 `--count` |
+| 金十 MCP：财经日历 / 7x24 快讯 / 资讯 / 宏观品种 | ✅ 已接入（token 在本机 `~/.workbuddy/mcp.json`，**不进仓库**） |
 
 ### 数据质量校验
 
@@ -246,6 +247,27 @@ python3 quant-signals/scripts/news_audit.py --symbol NVDA.US --top 5
 报告强制新增章节 `## 重大新闻核对`（≥3 条，逐条标方向与定价状态），
 `validate_report.py` 缺章节 / 缺方向 / 缺定价状态都判不合格；
 `news_flags.json` 新增 `narrative` 词档（抵制 / 许可封锁 / 解禁供给 / 承诺支出等，只排序不降级）。
+
+### 金十数据 MCP：财经日历 + 7x24 快讯（2026-12-28 新增）
+
+**接入**：WorkBuddy 自定义 MCP `jin10`（`https://mcp.jin10.com/mcp`，`Authorization: Bearer <token>`）。
+token 只放本机 `~/.workbuddy/mcp.json`（权限 600），**不写进仓库、文档、日志**；也可用环境变量 `JIN10_TOKEN` 覆盖。
+
+| 能力 | 工具 | 说明 |
+|---|---|---|
+| 本周财经日历 | `list_calendar` | 字段：`star`（1–5 星）/ `actual` / `consensus` / `previous` / `affect_txt`（利多/利空） |
+| 7x24 快讯 | `list_flash` / `search_flash` | 中文、覆盖个股；搜索最多 150 条、不可翻页 |
+| 深度资讯 | `list_news` / `search_news` / `get_news` | 文章列表 / 搜索 / 正文 |
+| 行情（97 品种） | `get_quote` / `get_kline` | 黄金、原油、外汇、各国指数；**不含美股个股** |
+
+```bash
+python3 quant-core/scripts/jin10_client.py calendar --star 3      # 本周 3 星及以上事件
+python3 quant-core/scripts/jin10_client.py flash NVDA             # 按标的搜快讯（自动用中文别名）
+python3 quant-signals/scripts/news_audit.py --symbol NVDA.US --jin10   # 审计尾部附金十快讯
+```
+
+**边界**：① 行情不含美股个股（个股行情/K 线仍用 Longbridge）；② 快讯只有一段话，只作线索，
+原文在返回的 `url`；③ 日历只有当前自然周；④ token 未配置/失效时 `--jin10` 静默跳过，不阻断主审计。
 
 ---
 
