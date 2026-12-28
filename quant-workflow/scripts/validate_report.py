@@ -32,6 +32,7 @@ REQUIRED_SECTIONS = {
     "判断有效期": "这个结论多长时间内有效（3日/1周/到下次财报）",
     "数据边界": "哪些数据有、哪些没有、因此哪些结论不能下",
     "重大新闻": "近期影响走势的新闻核对（≥3 条，逐条标 利多/利空/中性 + 已定价/未定价）",
+    "预期与筹码": "卖方预期迁移 / 内部人交易 / 财报 surprise（或注明数据不可得及原因）",
 }
 
 # 无依据的禁用短语（出现即判不合格）
@@ -226,6 +227,28 @@ def validate(text: str) -> dict:
                     "有" if re.search(r"15m|30m", text) else "缺 15m/30m 确认（事件日不能只靠日线收盘）")
                 add("事件驱动：预期形态", bool(re.search(r"V\s*型|跳空|均值回归|单边", text)),
                     "有" if re.search(r"V\s*型|跳空|均值回归|单边", text) else "缺「预期形态」（V 型/跳空/单边/均值回归）")
+
+    # 7.67) 预期与筹码（2026-12-29 新增）
+    # 素材：quant-signals/scripts/expectation.py（Finnhub：分析师评级迁移 / 内部人 P·S 交易 / 财报 surprise）。
+    # 校验器不判断利多利空，只要求：要么引用事实数据（含数字），要么明确写「数据不可得」及原因；
+    # 写到内部人时必须区分买入/卖出（不能只说「内部人有动作」）。
+    key = next((k for k in secs if "预期与筹码" in k), None)
+    if key:
+        body = secs[key]
+        unavailable = "数据不可得" in body or "不可得" in body
+        has_fact = _has_number(body) and bool(re.search(
+            r"分析师|评级|卖方|buy|hold|sell|内部人|MSPR|surprise|超预期|actual|estimate", body))
+        add("预期与筹码有事实数据", has_fact or unavailable,
+            "引用了卖方预期/内部人/财报数据" if has_fact else
+            ("已注明数据不可得" if unavailable else
+             "缺数据：应写分析师评级分布、内部人 P/S 笔数、财报 surprise，或注明数据不可得及原因"))
+        if re.search(r"内部人", body) and not unavailable:
+            has_split = bool(re.search(r"买入|卖出|增持|减持|净", body))
+            add("内部人交易区分买卖方向", has_split,
+                "有买卖/净额说明" if has_split else "只说内部人有动作，未区分公开市场买入(P)/卖出(S)")
+    else:
+        add("预期与筹码有事实数据", False,
+            "章节缺失：写卖方预期迁移 / 内部人交易 / 财报 surprise，或注明数据不可得及原因")
 
     # 7.6) 禁用短语（无依据信号）
     hits = [w for w in FORBIDDEN_PHRASES if w in text]

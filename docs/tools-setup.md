@@ -17,7 +17,8 @@
 | pyarrow | ≥14 | ❌ | 读 parquet（如 marketparquet 归档） | `pip install pyarrow` |
 | SEC User-Agent | 真实邮箱 | ❌ | `sec_client.py` 访问 EDGAR 必须带联系方式 | 见 §四 |
 | **金十 MCP** `jin10` | 远程 HTTP | ❌ | 本周财经日历 / 7x24 中文快讯 / 资讯 / 宏观品种 | WorkBuddy 自定义 MCP（§五） |
-| **Finnhub MCP** `finnhub` | 本地 stdio | ❌ | 分析师评级趋势 / 内部人交易 / 财报 surprise / 公司新闻 / 估值与同业 | finnhub.io 免费注册（§六） |
+| **Finnhub MCP** `finnhub` | 本地 stdio | ❌ | 分析师评级趋势 / 内部人交易 / 财报 surprise / 公司新闻 / 估值与同业 | finnhub.io 免费注册（§五） |
+| **Finnhub 脚本** | 共享 MCP 的 key | ❌ | `finnhub_client.py` + `expectation.py`（报告「预期与筹码」段，不依赖 Node） | 无需另装（§五） |
 | OPRA 期权权限 | 交易所订阅 | ❌ | 逐合约 IV / OI / GEX 实时值（没订用 `yf_options.py` 延迟估算） | Longbridge 订阅 |
 
 **不需要**：TA-Lib、数据库、Jinja2。Node.js **只在**使用 Finnhub MCP 时需要（且要 ≥24，见 §六的坑）。
@@ -127,7 +128,21 @@ echo 'quant-research you@example.com' > ~/.workbuddy/sec_user_agent  # 或本机
 解法就是上面 ②③：**用 Node ≥24 的绝对路径做 `command`**，把 `npm install --prefix` 到固定目录，`args[0]` 指向 `dist/index.js`。
 
 **分工**：行情报价、K 线、资金流、新闻仍以 **Longbridge 为主**；Finnhub 只补它弱/没有的——分析师预期变化、内部人交易、财报 surprise 历史、估值与同业。
-**使用场景**：目前只在 WorkBuddy 对话里由模型直接调用（MCP 工具）；脚本链路（如 `news_audit.py`、`scan.py`）尚未接入 Finnhub。
+
+**两条调用路径（同一把 key）**：
+
+| 路径 | 入口 | 用在哪 |
+|---|---|---|
+| MCP（对话） | 上面 7 个 `finnhub_get_*` 工具 | 对话中模型临时查；WorkBuddy 需信任并保持 Node ≥24 |
+| 脚本（REST） | `quant-core/scripts/finnhub_client.py`（`check / quote / rec / insider / earnings / company`） | `quant-signals/scripts/expectation.py`（报告「预期与筹码」段）、`scan.py` 单标的美股默认附带 |
+
+```bash
+python3 quant-core/scripts/finnhub_client.py check                # key / 连通性
+python3 quant-signals/scripts/expectation.py --symbol NVDA.US     # 卖方预期迁移 + 内部人 P/S + 财报 surprise
+python3 quant-workflow/scripts/scan.py --symbols NVDA.US          # 末尾自动附「预期与筹码」段（多标的加 --expectation）
+```
+
+脚本链路目前只接了 rec / insider / earnings / company 四个接口；新闻仍走 Longbridge + `news_audit.py`，未接 Finnhub news。
 
 ## 六、自检与排障
 

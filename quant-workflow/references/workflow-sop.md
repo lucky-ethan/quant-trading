@@ -195,7 +195,7 @@ API 返回 200 但数据被截断，用截断数据算 ADX/MA 会全错且不自
 | 期权结构（IV / OI / MaxPain / GEX） | `python3 ../../quant-core/scripts/yf_options.py --symbol NVDA.US --expiry YYYY-MM-DD` | **无 OPRA 时的替代**：ATM IV、IV skew、Put/Call OI、OI 墙、Max Pain、净 GEX 估算、Gamma 翻转价；Yahoo 延迟 ~15 分钟 |
 | 宏观背景（VIX 长期序列 / 国债收益率） | `python3 ../../quant-core/scripts/macro_client.py all` | VIX 分位、20 日均；收益率曲线 + 10y-2y 利差 |
 | 公司申报 / 财报原值 | `python3 ../../quant-core/scripts/sec_client.py --symbol NVDA.US --facts` | 近 N 天 8-K（item 2.02=业绩、5.02=高管变动…）+ 营收/净利/EPS 等 as-filed 时序 |
-| 分析师预期 / 内部人交易 / 财报 surprise / 估值与同业（Finnhub MCP） | 对话中调 `finnhub_get_recommendations` / `get_insider_activity` / `get_earnings` / `get_company` | 仅美股、60 次/分；财报 history 免费 4 季；**报价/K 线仍以 Longbridge 为准** |
+| 分析师预期 / 内部人交易 / 财报 surprise / 估值与同业（Finnhub） | `python3 ../../quant-signals/scripts/expectation.py --symbol NVDA.US`；或对话中调 `finnhub_get_*`（MCP） | 仅美股、60 次/分；财报 history 免费 4 季；**报价/K 线仍以 Longbridge 为准** |
 
 写进报告时必须同步写进「数据边界」：yfinance 延迟 15 分钟、非官方接口；GEX 是简化假设下的估算；
 EDGAR 只有 SEC 注册主体、8-K item 编号不等于新闻摘要；Finnhub 免费档 60 次/分、财报历史仅 4 个季度、仅美股。
@@ -249,6 +249,27 @@ python3 ../../quant-core/scripts/jin10_client.py calendar --star 3           # �
 4. **分层**：L1 进 1/3 → L2 加 1/3 → L3 加 1/3；不「全有或全无」
 5. **事件日 15m 确认**（9:30–10:30 ET，15m 收盘破 L1 + 量比 ≥1.5），不等日线收盘
 6. **不追**：开盘跳空 > 1×ATR 等回抽或放弃；**T+2 时间窗**，彩票仓 T+1 收盘前处理
+
+## ①d 预期与筹码（expectation.py，2026-12-29 新增）
+
+**目的**：把「卖方预期怎么变、内部人怎么买卖、财报有没有超预期」摆到模型面前，写进报告「预期与筹码」段。
+
+```bash
+python3 ../../quant-signals/scripts/expectation.py --symbol NVDA.US          # 三段摘要（Finnhub 免费档）
+python3 ../../quant-core/scripts/finnhub_client.py rec NVDA --limit 6        # 分析师评级按月
+python3 ../../quant-core/scripts/finnhub_client.py insider NVDA --days 90    # 内部人逐笔 + MSPR
+python3 ../../quant-core/scripts/finnhub_client.py earnings NVDA            # 财报 surprise（4 季）
+# scan.py：单标的美股默认附带；多标的加 --expectation
+```
+
+读法：
+1. **卖方预期看迁移**：buy 侧 / 持有 / 卖侧的环比变化 + 加权分（1–5）；评级是**滞后确认**，不能单独当领先信号
+2. **内部人只把 P（公开市场买入）/ S（公开市场卖出）当信息**；A 授予 / F 缴税 / M 行权是机械交易，单列
+3. **财报 surprise 看超预期家数与均值**，连续超预期但股价不涨 = 预期已打满；口径 Finnhub 未声明（通常非 GAAP）
+4. 非美股 / 未配置 key → 报告写「数据不可得：<原因>」，不阻断主链
+
+写进报告：`## 预期与筹码`（必填，含数字；写到内部人必须区分买入/卖出）。
+`validate_report.py` 会卡：缺章节 / 无事实数据 / 内部人不分买卖。
 
 ## ② 判市况（Regime）
 

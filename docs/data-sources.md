@@ -26,7 +26,7 @@
 | 源 | 脚本 | 补什么 | 怎么用 | 边界（必须写进报告） |
 |---|---|---|---|---|
 | **金十 MCP** `jin10` | `quant-core/scripts/jin10_client.py` + `news_audit.py --jin10` | 本周财经日历（star/actual/consensus/affect）、7x24 中文快讯（覆盖个股）、资讯文章、宏观品种报价（金/油/汇/指数 97 个） | `jin10_client.py calendar --star 3` · `flash NVDA` · `news 关键词` | 行情**不含美股个股**；快讯只有一段话；日历仅当前自然周；token 在本机 `~/.workbuddy/mcp.json`（不进仓库） |
-| **Finnhub MCP** `finnhub` | 无脚本（WorkBuddy 对话里直接调 `finnhub_get_*`） | 分析师评级趋势（按月 buy/hold/sell 家数）、内部人交易 Form 4/5 + 月度情绪（MSPR）、财报 history（actual vs estimate + surprise）/ 日历、公司 profile + 估值 + 同业、公司/市场新闻、代码检索 | 对话中调用 `finnhub_get_recommendations` / `get_insider_activity` / `get_earnings` / `get_company` / `get_news` / `get_quote` / `search_symbols` | 免费档 **60 次/分钟、仅美股**（国际代码 `.TO` 等报 `not_us_or_paid`）；财报 history 免费仅 4 个季度、calendar 约 1 个月历史；新闻是聚合源非官方公告；**不作为行情主源**（报价/K 线仍用 Longbridge）；key 在本机 `~/.workbuddy/mcp.json`（不进仓库）；需 Node ≥24，装法见 [`tools-setup.md`](tools-setup.md) |
+| **Finnhub**（MCP + 脚本） | `quant-core/scripts/finnhub_client.py` + `quant-signals/scripts/expectation.py`；WorkBuddy 对话里也可直接调 `finnhub_get_*` | 分析师评级趋势（按月 buy/hold/sell 家数 + 加权分 + 环比迁移）、内部人交易 Form 4/5 + 月度情绪（MSPR）、财报 history（actual vs estimate + surprise）/ 日历、公司 profile + 估值 + 同业、公司/市场新闻、代码检索 | `expectation.py --symbol NVDA.US`（报告「预期与筹码」段）· `finnhub_client.py rec / insider / earnings / company` · `scan.py` 单标的美股默认附带 | 免费档 **60 次/分钟、仅美股**（国际代码 `.TO` 等报 `not_us_or_paid`）；财报 history 免费仅 4 个季度、calendar 约 1 个月历史；评级按月快照（滞后）；内部人含机械交易且 Form 4 有申报滞后；新闻是聚合源非官方公告（脚本链路未接 news）；**不作为行情主源**（报价/K 线仍用 Longbridge）；key 在本机 `~/.workbuddy/mcp.json`（不进仓库）；MCP 需 Node ≥24，装法见 [`tools-setup.md`](tools-setup.md) |
 | **yfinance 期权链** | `quant-core/scripts/yf_options.py` | ATM IV、IV skew、Put/Call OI、OI 墙、Max Pain、净 GEX 估算、Gamma 翻转价 | `yf_options.py --symbol NVDA.US --expiry 2027-01-15` | Yahoo 非官方接口、延迟 ~15 分钟、可能 429；IV 对低流动性合约不可靠；GEX 按「做市商 long call / short put」假设估算，**非交易所公布值**；是 OPRA 的替代（非等价） |
 | **CBOE VIX 历史** | `quant-core/scripts/macro_client.py` | VIX 日线（1990→今）、20 日均、一年分位 | `macro_client.py vix --days 30` | 仅 VIX；无宏观修订（要 ALFRED 才有 point-in-time） |
 | **美国财政部收益率** | `quant-core/scripts/macro_client.py` | 1M–30Y 全曲线日度、10y−2y / 10y−3m 利差 | `macro_client.py yields --year 2026` | 按年下载；跨年要分别取 |
@@ -67,6 +67,7 @@ echo 'quant-research you@example.com' > ~/.workbuddy/sec_user_agent   # 或本�
 安装步骤、MCP 配置模板（金十 / Finnhub）、Finnhub 的 Node ≥24 坑、自检与排障 → **[`tools-setup.md`](tools-setup.md)**。
 
 - 金十 token、Finnhub key 都只在 `~/.workbuddy/mcp.json`（权限 600）；SEC 邮箱只在 `~/.zshenv` / `~/.workbuddy/sec_user_agent`
+- `finnhub_client.py` 直连 REST，读同一把 key（环境变量 `FINNHUB_API_KEY` 可覆盖 `mcp.json` 里的值）
 - `python3 quant-workflow/scripts/doctor.py` 的【5】只报「有没有配置」，**不打印密钥**
 
 ## 五、取数纪律

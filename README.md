@@ -189,6 +189,9 @@ if pcr < 0.5:
 | 5 | **事件时效** | `news` + `news detail` | 衰减权重 / 新闻密度 | 读正文判 利多/利空、已定价/未定价 |
 | 6 | 估值分位 | 同业 PE/PB | 算分位 | 便宜是否有理由 |
 
+另有两个**补充维度**（不改变六维主链，缺失不阻断）：**重大新闻核对**（`news_audit.py`，见下）与
+**预期与筹码**（`expectation.py` ← Finnhub：卖方预期迁移 / 内部人 P·S 交易 / 财报 surprise，2026-12-29 新增）。
+
 ### 数据口径
 
 | 数据 | 口径 | 说明 |
@@ -213,7 +216,7 @@ if pcr < 0.5:
 | SEC EDGAR（8-K 日历 / 财报 XBRL 原值） | ✅ `sec_client.py`（免费，无 key） |
 | K 线指定日期范围 | ❌ 报 `301607`，改用 `--count` |
 | 金十 MCP：财经日历 / 7x24 快讯 / 资讯 / 宏观品种 | ✅ 已接入（token 在本机 `~/.workbuddy/mcp.json`，**不进仓库**） |
-| Finnhub MCP：分析师预期 / 内部人交易 / 财报 surprise / 估值与同业 / 公司新闻 | ✅ 已接入（免费 key 在本机 `~/.workbuddy/mcp.json`；仅美股、60 次/分钟；**不作行情主源**） |
+| Finnhub（MCP + `finnhub_client.py`）：分析师预期 / 内部人交易 / 财报 surprise / 估值与同业 | ✅ 已接入（免费 key 在本机 `~/.workbuddy/mcp.json`；仅美股、60 次/分钟；**不作行情主源**） |
 
 ### 数据质量校验
 
@@ -278,7 +281,7 @@ python3 quant-signals/scripts/news_audit.py --symbol NVDA.US --jin10   # 审计�
 **边界**：① 行情不含美股个股（个股行情/K 线仍用 Longbridge）；② 快讯只有一段话，只作线索，
 原文在返回的 `url`；③ 日历只有当前自然周；④ token 未配置/失效时 `--jin10` 静默跳过，不阻断主审计。
 
-### Finnhub MCP：分析师预期 · 内部人交易 · 财报 surprise（2026-12-29 新增）
+### Finnhub：分析师预期 · 内部人交易 · 财报 surprise（MCP + 脚本，2026-12-29 新增）
 
 补 Longbridge 弱/没有的四块：**卖方评级趋势、内部人交易、财报 actual vs estimate、估值与同业**。
 
@@ -286,6 +289,22 @@ python3 quant-signals/scripts/news_audit.py --symbol NVDA.US --jin10   # 审计�
 [`finnhub.io`](https://finnhub.io/register) 注册）。key 只放本机 `~/.workbuddy/mcp.json`（权限 600），**不进仓库**。
 ⚠️ 该包要求 **Node ≥24**，WorkBuddy 自带 npx 是 Node 22 会起不来 —— 改法（绝对路径 node + 固定目录安装）见
 [`docs/tools-setup.md`](docs/tools-setup.md) §五。
+
+**脚本链路**：`quant-core/scripts/finnhub_client.py` 直连 Finnhub REST（读同一把 key）→
+`quant-signals/scripts/expectation.py` 生成「**预期与筹码**」摘要；`scan.py` 单标的美股默认附带（多标的加 `--expectation`）；
+个股报告新增必填章节 `## 预期与筹码`（`validate_report.py` 会卡「缺章节 / 无数字 / 内部人不分买卖」）。
+
+```bash
+python3 quant-core/scripts/finnhub_client.py check                 # key / 连通性（不打印 key）
+python3 quant-signals/scripts/expectation.py --symbol NVDA.US      # 卖方预期迁移 + 内部人 P/S + 财报 surprise
+python3 quant-core/scripts/finnhub_client.py rec NVDA --limit 6    # 分析师评级按月
+python3 quant-core/scripts/finnhub_client.py insider NVDA --days 90
+python3 quant-core/scripts/finnhub_client.py earnings NVDA
+```
+
+实测 NVDA（2026-12-29）：分析师 71 家，12 月 buy 侧 58（环比 **−8**）、hold 2→11（+9）、加权 4.30→4.07（**评级迁移偏下修**）；
+近 90 天内部人 33 笔：公开市场买入 **P 0 笔** / 卖出 **S 19 笔**（净 −6.8 万股，约 $9.5M），机械交易（授予/缴税）14 笔；
+近 4 季财报 actual 全部超预期（+6.13% / +3.82% / +4.34% / +3.62%，均值 +4.48%）。
 
 | 工具 | 补什么 | 免费档边界 |
 |---|---|---|
@@ -298,7 +317,8 @@ python3 quant-signals/scripts/news_audit.py --symbol NVDA.US --jin10   # 审计�
 | `finnhub_search_symbols` | 公司名 / 代码片段 → 代码 | — |
 
 **边界**：① **只美股**，国际代码报 `not_us_or_paid`；② 免费档 60 次/分钟，财报历史只有 4 个季度，**不能用来回测**；
-③ 报价/K 线/资金流仍以 Longbridge 为准，冲突时信 Longbridge；④ 目前在对话里由模型直接调用，脚本链路（`scan.py` / `news_audit.py`）**尚未接入**。
+③ 报价/K 线/资金流仍以 Longbridge 为准，冲突时信 Longbridge；④ 分析师评级是**按月快照（滞后确认）**，内部人含机械交易且 Form 4 有申报滞后，财报会计口径 Finnhub 未声明（通常非 GAAP）；
+⑤ 脚本链路只接了 rec / insider / earnings / company（新闻仍走 Longbridge + `news_audit`，未接 Finnhub news）。
 
 ### 三个无 key 补充数据源（2026-12-29 新增）
 

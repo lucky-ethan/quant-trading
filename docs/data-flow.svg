@@ -1155,8 +1155,8 @@
 <rect x="540" y="434" width="5" height="62" fill="#059669" clip-path="url(#cp-ms)"/>
 <rect x="557" y="444.0" width="42" height="42" rx="11" fill="#059669" fill-opacity="0.10"/>
 <g transform="translate(566,453.0)"><path d="M4 5a2 2 0 0 1 2-2h12v18H6a2 2 0 0 1-2-2V5zM8 7h8M8 11h6" fill="none" stroke="#059669" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></g>
-<text x="618" y="458.0" font-size="15" font-weight="700" fill="#064e3b" letter-spacing="-0.3">macro / sec</text>
-<text x="618" y="479.0" font-size="9.5" fill="#3f7264">VIX · 收益率 · 8-K · 财务</text>
+<text x="618" y="458.0" font-size="14.2" font-weight="700" fill="#064e3b" letter-spacing="-0.3">macro / sec / 预期</text>
+<text x="618" y="479.0" font-size="9.8" fill="#3f7264">VIX · 8-K · 评级 / 内部人</text>
 <rect x="820" y="140" width="210" height="110" rx="10" ry="10" fill="#ffffff" filter="url(#card)"/>
 <rect x="820" y="140" width="210" height="110" rx="10" ry="10" fill="url(#g-blue)" stroke="#2563eb" stroke-opacity="0.32" stroke-width="1"/>
 <clipPath id="cp-sc"><rect x="820" y="140" width="210" height="110" rx="10" ry="10"/></clipPath>
@@ -1191,5 +1191,5 @@
 <text x="1138" y="399.0" font-size="11.8" fill="#5f4b8f">状态 → 仓位权限</text>
 <text x="30" y="42" font-size="14" font-weight="700" fill="#334155" letter-spacing="0.6">数据流：从数据源到判断</text>
 <rect x="30" y="50" width="26" height="3" rx="1.5" fill="#2563eb"/>
-<text x="645.0" y="520" text-anchor="middle" font-size="11.5" fill="#94a3b8">实线 = 主链路　虚线 = 补充源（延迟 / 估算 / 限额，见 docs/data-sources.md）　Finnhub / 金十 MCP 只在对话中由模型直接调用</text>
+<text x="645.0" y="520" text-anchor="middle" font-size="11.5" fill="#94a3b8">实线 = 主链路　虚线 = 补充源（延迟 / 估算 / 限额，见 docs/data-sources.md）　Finnhub 经 finnhub_client → expectation 输出「预期与筹码」</text>
 </svg>

@@ -580,6 +580,11 @@ _good = """# X
 2. 12-19 监管调查传闻（利空 / 未定价）
 3. 12-20 纳入指数生效（中性 / 已定价；短期卖事实、长期中性偏多）
 
+## 预期与筹码
+- 卖方预期：2026-12 分析师 71 家，buy 侧 58（环比 -8），hold 11（+9），加权 4.07/5
+- 内部人：近 90 天公开市场买入 0 笔、卖出 19 笔，净股数 -1,136,483 股
+- 财报 surprise：近 4 季 4/4 超预期，均值 +4.48%
+
 ## 数据边界
 
 | 数据 | 状态 | 影响 |
@@ -643,6 +648,20 @@ check("禁用短语（根据经验）被拒", _vr.validate(_bad_phrase)["passed"
 _bad4 = _good.replace("1. 营收同比 +103%，数据中心 +110%\n2. PE 13.7 倍处历史低位\n3. RSI 32.6 接近超卖",
                       "1. 基本面良好\n2. 估值合理\n3. 技术面超卖")
 check("看多无数据被拒", _vr.validate(_bad4)["passed"] is False)
+
+# 预期与筹码（2026-12-29 新增）
+_exp_block = ("- 卖方预期：2026-12 分析师 71 家，buy 侧 58（环比 -8），hold 11（+9），加权 4.07/5\n"
+              "- 内部人：近 90 天公开市场买入 0 笔、卖出 19 笔，净股数 -1,136,483 股\n"
+              "- 财报 surprise：近 4 季 4/4 超预期，均值 +4.48%")
+_bad_ne = _good.replace("## 预期与筹码", "## 其他补充")
+check("缺预期与筹码章节被拒", _vr.validate(_bad_ne)["passed"] is False)
+_bad_ne2 = _good.replace(_exp_block, "内部人最近有动作，值得关注。")
+check("预期与筹码无事实数据被拒", _vr.validate(_bad_ne2)["passed"] is False)
+_bad_ne3 = _good.replace("- 内部人：近 90 天公开市场买入 0 笔、卖出 19 笔，净股数 -1,136,483 股",
+                         "- 内部人：近 90 天存在多笔交易记录")
+check("内部人未区分买卖被拒", _vr.validate(_bad_ne3)["passed"] is False)
+_good_ne_na = _good.replace(_exp_block, "数据不可得：本标的非美股，Finnhub 免费档不覆盖。")
+check("预期与筹码注明数据不可得可通过", _vr.validate(_good_ne_na)["passed"] is True)
 
 # ── 市况方向判定（2026-12-19 修复：−DI>+DI 但收盘>MA20 不得判 TREND_UP）──
 import regime as _rg
@@ -1043,6 +1062,130 @@ _facts = {"facts": {"us-gaap": {"Revenues": {"units": {"USD": [
 _ser = _sec.series_from_facts(_facts, "Revenues")
 check("sec: series 去重保留最新 filed", len(_ser) == 2 and _ser[0]["val"] == 101 and _ser[-1]["val"] == 115)
 check("sec: fundamentals 默认映射", _sec.fundamentals("X.US", _facts)["metrics"]["revenue"]["latest"]["val"] == 115)
+
+# ── Finnhub 客户端（finnhub_client，2026-12-29 新增；全部离线：monkeypatch _get）──
+import finnhub_client as _fh
+
+check("finnhub: NVDA.US → NVDA", _fh._norm_symbol("NVDA.US") == "NVDA")
+check("finnhub: 小写无后缀也可用", _fh._norm_symbol("nvda") == "NVDA")
+try:
+    _fh._norm_symbol("700.HK"); _hk_rej = False
+except _fh.FinnhubError:
+    _hk_rej = True
+check("finnhub: 非美股后缀被拒", _hk_rej)
+
+_fh_orig_get = _fh._get
+try:
+    _fh._get = lambda path, params=None, **kw: [
+        {"symbol": "NVDA", "period": "2026-11-01", "strongBuy": 25, "buy": 41, "hold": 2,
+         "sell": 1, "strongSell": 0},
+        {"symbol": "NVDA", "period": "2026-12-01", "strongBuy": 21, "buy": 37, "hold": 11,
+         "sell": 1, "strongSell": 1},
+    ]
+    _recs = _fh.recommendations("NVDA.US", limit=6)
+    check("finnhub: 评级按最新在前排序", _recs[0]["period"] == "2026-12-01")
+    check("finnhub: 评级字段归一化",
+          _recs[0]["strong_buy"] == 21 and _recs[0]["buy"] == 37 and _recs[0]["strong_sell"] == 1)
+
+    _fh._get = lambda path, params=None, **kw: {"data": [
+        {"name": "A", "change": -200, "transactionPrice": 150.0, "transactionCode": "S",
+         "transactionDate": "2026-12-10", "filingDate": "2026-12-12", "isDerivative": False},
+        {"name": "B", "change": 100, "transactionPrice": 100.0, "transactionCode": "P",
+         "transactionDate": "2026-12-11", "filingDate": "2026-12-11", "isDerivative": False},
+        {"name": "C", "change": -50, "transactionPrice": 0, "transactionCode": "S",
+         "transactionDate": "2026-12-09", "filingDate": "2026-12-10", "isDerivative": False},
+        {"name": "D", "change": 500, "transactionPrice": 0, "transactionCode": "A",
+         "transactionDate": "2026-12-08", "filingDate": "2026-12-08", "isDerivative": False},
+        {"name": "E", "change": -10, "transactionPrice": 10.0, "transactionCode": "S",
+         "transactionDate": "2026-12-12", "filingDate": "2026-12-12", "isDerivative": True},
+    ]}
+    _itx = _fh.insider_transactions("NVDA", days=90)
+    check("finnhub: 内部人交易按日期倒序且含代码含义",
+          _itx[0]["trade_date"] == "2026-12-12" and _itx[0]["code_meaning"].startswith("公开市场卖出"))
+    check("finnhub: 价格缺失记为 0", any(t["price"] == 0 for t in _itx))
+
+    _fh._get = lambda path, params=None, **kw: [
+        {"period": "2026-06-30", "actual": 1.87, "estimate": 1.79, "surprise": 0.0778,
+         "surprisePercent": 4.34},
+        {"period": "2026-12-31", "actual": 2.68, "estimate": 2.5252, "surprise": 0.1548,
+         "surprisePercent": 6.13},
+    ]
+    _ern = _fh.earnings("NVDA")
+    check("finnhub: 财报按 period 最新在前", _ern[0]["period"] == "2026-12-31")
+    check("finnhub: 财报 surprisePct 数值化", abs(_ern[0]["surprise_pct"] - 6.13) < 1e-9)
+finally:
+    _fh._get = _fh_orig_get
+
+# ── 预期与筹码（expectation，2026-12-29 新增）──
+import expectation as _exp
+
+_er = _exp.summarize_ratings([
+    {"period": "2026-12-01", "strong_buy": 2, "buy": 4, "hold": 2, "sell": 1, "strong_sell": 1},
+    {"period": "2026-11-01", "strong_buy": 4, "buy": 4, "hold": 1, "sell": 1, "strong_sell": 0},
+])
+check("expectation: 加权评分 1–5", abs(_er["latest"]["score"] - 3.5) < 1e-9, str(_er["latest"]["score"]))
+check("expectation: 环比迁移（buy 侧 -2 / hold +1 / sell 侧 +1）",
+      _er["delta"]["buy_side"] == -2 and _er["delta"]["hold"] == 1 and _er["delta"]["sell_side"] == 1)
+check("expectation: 环比评分变化", abs(_er["delta"]["score"] + 0.6) < 1e-9)
+check("expectation: 无评级返回 available=False", _exp.summarize_ratings([])["available"] is False)
+
+_is = _exp.summarize_insiders(
+    [{"name": "A", "code": "S", "code_meaning": "公开市场卖出", "change": -200, "price": 150.0,
+      "trade_date": "2026-12-10", "filing_date": "2026-12-12", "is_derivative": False},
+     {"name": "B", "code": "P", "code_meaning": "公开市场买入", "change": 100, "price": 100.0,
+      "trade_date": "2026-12-11", "filing_date": "2026-12-11", "is_derivative": False},
+     {"name": "C", "code": "S", "code_meaning": "公开市场卖出", "change": -50, "price": 0,
+      "trade_date": "2026-12-09", "filing_date": "2026-12-10", "is_derivative": False},
+     {"name": "D", "code": "A", "code_meaning": "授予/奖励", "change": 500, "price": 0,
+      "trade_date": "2026-12-08", "filing_date": "2026-12-08", "is_derivative": False},
+     {"name": "E", "code": "S", "code_meaning": "公开市场卖出", "change": -10, "price": 10.0,
+      "trade_date": "2026-12-12", "filing_date": "2026-12-12", "is_derivative": True}],
+    [{"year": 2026, "month": 11, "change": -900, "mspr": -100.0},
+     {"year": 2026, "month": 12, "change": -100, "mspr": -8.8}], days=90)
+check("expectation: P/S 分开计数", _is["open_buy"]["n"] == 1 and _is["open_sell"]["n"] == 2)
+check("expectation: 机械交易单列（授予不算买卖）", _is["mechanical"]["n"] == 1 and _is["n_derivative"] == 1)
+check("expectation: 买入金额 = 股数 × 价格", _is["open_buy"]["value_usd"] == 10000)
+check("expectation: 卖出金额忽略未披露价格并计数",
+      _is["open_sell"]["value_usd"] == 30000 and _is["open_sell"]["unpriced"] == 1)
+check("expectation: 净股数与公开市场净额", _is["net_shares"] == 350 and _is["net_open_market_shares"] == -150)
+check("expectation: 最大几笔只取 P/S", [t["code"] for t in _is["top"][:2]] == ["S", "P"])
+check("expectation: 情绪最新月", _is["sentiment"]["latest"]["ym"] == "2026-12"
+      and _is["sentiment"]["latest"]["mspr"] == -8.8)
+
+_ee = _exp.summarize_earnings([
+    {"period": "2026-12-31", "actual": 1.1, "estimate": 1.0, "surprise": 0.1, "surprise_pct": 10.0},
+    {"period": "2026-09-30", "actual": 0.9, "estimate": 1.0, "surprise": -0.1, "surprise_pct": -10.0},
+    {"period": "2026-06-30", "actual": 1.05, "estimate": 1.0, "surprise": 0.05, "surprise_pct": 5.0},
+])
+check("expectation: 超预期家数 2/3", _ee["beats"] == 2 and _ee["quarters"] == 3)
+check("expectation: surprise 均值", abs(_ee["avg_surprise_pct"] - 1.67) < 0.01, str(_ee["avg_surprise_pct"]))
+
+_dig = _exp.format_digest({"symbol": "NVDA", "days": 90, "errors": [],
+                           "summary": {"symbol": "NVDA", "as_of": "2026-12-29", "days": 90,
+                                       "ratings": _er, "insiders": _is, "earnings": _ee}})
+check("expectation: digest 含三段与口径", all(k in _dig for k in ("卖方预期", "内部人", "财报 surprise", "口径")))
+check("expectation: digest 含环比迁移与 P/S", "buy 侧 8 → 6" in _dig and "买入 P 1 笔 / 卖出 S 2 笔" in _dig)
+
+# 单块失败不阻断其它块（monkeypatch analyze 内部调用的 fh 函数）
+_fh_orig = (_fh.recommendations, _fh.insider_transactions, _fh.insider_sentiment, _fh.earnings)
+try:
+    def _boom(*a, **k):
+        raise _fh.FinnhubError("boom")
+    _fh.recommendations = _boom
+    _fh.insider_transactions = lambda *a, **k: []
+    _fh.insider_sentiment = lambda *a, **k: []
+    _fh.earnings = lambda *a, **k: [{"period": "2026-12-31", "actual": 2.68, "estimate": 2.53,
+                                     "surprise": 0.15, "surprise_pct": 6.13}]
+    _ar = _exp.analyze("NVDA.US")
+    check("expectation: 部分失败仍返回其它块", _ar["ok"] is True
+          and _ar["summary"]["ratings"]["available"] is False
+          and _ar["summary"]["earnings"]["available"] is True)
+    check("expectation: 失败记入 errors", len(_ar["errors"]) == 1 and "ratings" in _ar["errors"][0])
+    _dg2 = _exp.format_digest(_ar)
+    check("expectation: 缺块显示无数据并提示失败", "【卖方预期】无数据" in _dg2 and "部分数据获取失败" in _dg2)
+finally:
+    (_fh.recommendations, _fh.insider_transactions,
+     _fh.insider_sentiment, _fh.earnings) = _fh_orig
 
 print(f"\n结果：{PASS} 通过 / {FAIL} 失败")
 sys.exit(1 if FAIL else 0)

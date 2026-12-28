@@ -463,6 +463,9 @@ def main():
                     help="新闻审计每个标的抓正文的条数（默认 5）")
     ap.add_argument("--jin10", action="store_true",
                     help="新闻审计附带金十快讯（需已配置 jin10 MCP token；2026-12-28 新增）")
+    ap.add_argument("--expectation", action="store_true",
+                    help="附加「预期与筹码」摘要（Finnhub：分析师预期迁移/内部人/财报 surprise；"
+                         "需 FINNHUB_API_KEY；单标的美股默认开启；2026-12-29 新增）")
     args = ap.parse_args()
 
     p = get_provider()
@@ -670,6 +673,24 @@ def main():
                     print()
                 except Exception as e:
                     print(f"[新闻审计] {sym} 失败：{type(e).__name__}: {str(e)[:80]}")
+
+    # 预期与筹码（2026-12-29 新增）：卖方预期迁移 + 内部人交易 + 财报 surprise。
+    # 仅美股（Finnhub 免费档限制）；单/双标的默认附带，多标的需 --expectation。
+    _us = [s for s in symbols if str(s).upper().endswith(".US")]
+    _do_exp = (args.expectation or len(symbols) <= 2) and bool(_us)
+    if _do_exp:
+        try:
+            import expectation as exp_mod
+        except Exception as e:      # 失败不阻断主链
+            print(f"\n[预期与筹码] 模块不可用：{type(e).__name__}: {e}")
+        else:
+            print("\n" + "=" * 64)
+            for sym in _us:
+                try:
+                    print(exp_mod.format_digest(exp_mod.analyze(sym)))
+                    print()
+                except Exception as e:
+                    print(f"[预期与筹码] {sym} 失败：{type(e).__name__}: {str(e)[:100]}")
     out = BASE / "output" / "scan_latest.json"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps({"market": mkt, "rows": rows}, ensure_ascii=False,

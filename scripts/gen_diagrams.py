@@ -128,7 +128,7 @@ DIAGRAMS = {
             {"id": "na", "x": 540, "y": 364, "w": 230, "h": 62, "c": "green",
              "icon": "book", "t": "news_audit", "s": "密度 · 正文 · 金十快讯", "tag": ""},
             {"id": "ms", "x": 540, "y": 434, "w": 230, "h": 62, "c": "green",
-             "icon": "book", "t": "macro / sec", "s": "VIX · 收益率 · 8-K · 财务", "tag": ""},
+             "icon": "book", "t": "macro / sec / 预期", "s": "VIX · 8-K · 评级 / 内部人", "tag": ""},
 
             {"id": "sc", "x": 820, "y": 140, "w": 210, "h": 110, "c": "blue",
              "icon": "workflow", "t": "scan.py", "s": "六维交叉 → A/B/C/D", "tag": ""},
@@ -161,7 +161,7 @@ DIAGRAMS = {
             {"a": "lm", "b": "vr", "mode": "down", "via": 0.5},
             {"a": "vr", "b": "ev", "mode": "straight"},
         ],
-        "note": "实线 = 主链路　虚线 = 补充源（延迟 / 估算 / 限额，见 docs/data-sources.md）　Finnhub / 金十 MCP 只在对话中由模型直接调用",
+        "note": "实线 = 主链路　虚线 = 补充源（延迟 / 估算 / 限额，见 docs/data-sources.md）　Finnhub 经 finnhub_client → expectation 输出「预期与筹码」",
     },
 
     "methodology": {

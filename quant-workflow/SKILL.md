@@ -260,10 +260,14 @@ python3 ../quant-core/scripts/yf_options.py --symbol NVDA.US --expiry 2027-01-15
 python3 ../quant-core/scripts/macro_client.py all                                  # VIX 历史 + 国债收益率
 python3 ../quant-core/scripts/sec_client.py --symbol NVDA.US --facts               # 8-K 日历 + 财报 XBRL 原值（需 SEC_USER_AGENT 或 ~/.workbuddy/sec_user_agent）
 
-# Finnhub MCP（2026-12-29 新增，无脚本）：对话中调 finnhub_get_recommendations /
-#   get_insider_activity / get_earnings / get_company / get_news / get_quote / search_symbols
-#   补：分析师评级趋势、内部人交易、财报 surprise、估值与同业；仅美股、60 次/分；报价仍用 Longbridge
-#   装法与 Node ≥24 坑见 docs/tools-setup.md
+# 预期与筹码（2026-12-29 新增）：分析师预期迁移 + 内部人 P/S 交易 + 财报 surprise（Finnhub 免费档，仅美股）
+python3 ../quant-signals/scripts/expectation.py --symbol NVDA.US
+#   scan.py 单标的美股默认附带该段；多标的加 --expectation
+python3 ../quant-core/scripts/finnhub_client.py rec NVDA --limit 6       # 分析师评级按月
+python3 ../quant-core/scripts/finnhub_client.py insider NVDA --days 90   # 内部人逐笔 + MSPR
+python3 ../quant-core/scripts/finnhub_client.py earnings NVDA            # 财报 surprise（4 季）
+#   对话中也可直接用 finnhub MCP 工具：finnhub_get_recommendations / get_insider_activity / get_earnings / get_company
+#   报价/K 线仍以 Longbridge 为准；装法与 Node ≥24 坑见 docs/tools-setup.md
 
 # 事件日价位表（2026-12-23 新增）：结构位/ATR/σ → L1-L3 分层触发 + 证伪位
 python3 ../quant-signals/scripts/event_levels.py --symbol ANT.US --event-date 2026-12-21 --iv 0.839

@@ -19,7 +19,7 @@ description: 量化底层数据层。提供 Longbridge 数据适配、技术指�
 | 期权链结构：ATM IV / OI 墙 / Max Pain / GEX 估算（yfinance，无 OPRA 时） | `yf_options.py` |
 | 宏观：CBOE VIX 历史 / 国债收益率曲线（无 key） | `macro_client.py` |
 | SEC EDGAR：8-K 申报日历 / 财报 XBRL 原值（无 key） | `sec_client.py` |
-| 分析师预期趋势 / 内部人交易 / 财报 surprise / 估值与同业（Finnhub MCP） | 对话中直接调 `finnhub_get_*`（无脚本） |
+| 分析师预期趋势 / 内部人交易 / 财报 surprise / 估值与同业（Finnhub） | `finnhub_client.py`（脚本）· 对话中也可调 `finnhub_get_*`（MCP） |
 
 ## 核心 API
 
@@ -63,11 +63,17 @@ python3 verify.py --symbol NVDA.US
 | `yf_options.py` | yfinance 期权链 | ATM IV、IV skew、Put/Call OI、OI 墙、Max Pain、净 GEX 估算、Gamma 翻转价 | Yahoo 延迟 ~15 分钟、非官方接口（可能 429）；IV 对低流动性合约不可靠；GEX 是「做市商 long call / short put」假设下的估算，非交易所公布值 |
 | `macro_client.py` | CBOE VIX CSV + 美国财政部收益率 CSV | VIX 最新/20 日均/一年分位；1M–30Y 全曲线 + 10y-2y / 10y-3m 利差 | 只覆盖 VIX 与国债收益率；不含 CPI/非农（用金十 `list_calendar`） |
 | `sec_client.py` | SEC EDGAR（submissions / XBRL companyfacts） | 近 N 天 8-K 列表（含 item 编号+含义+原文链接）；营收/净利/EPS/经营利润/毛利/资产/现金 的 as-filed 时序 | 只有 SEC 注册主体（美股）；recent 仅 ~1000 条申报；XBRL 原始标签不做归一化；**需联系方式 UA**（见下） |
+| `finnhub_client.py` | Finnhub 免费 API（key 在 `~/.workbuddy/mcp.json` 或 `FINNHUB_API_KEY`） | 分析师评级按月（strong-buy/buy/hold/sell/strong-sell）、内部人 Form 4/5 逐笔 + 月度 MSPR、财报 actual vs estimate（4 季）、公司 profile + 关键估值 + 同业、报价 | **仅美股**、60 次/分；评级按月快照（滞后）；内部人含机械交易；财报口径未声明；免费档 4 季不可回测 |
 
 ```bash
 python3 yf_options.py --symbol NVDA.US --expiry 2027-01-15   # 期权链结构（--list 看到期日，--json 输出）
 python3 macro_client.py all                                   # VIX + 收益率快照
 python3 sec_client.py --symbol NVDA.US --facts                # 8-K 日历 + 财报原值
+python3 finnhub_client.py check                               # key 是否可用（不打印 key）
+python3 finnhub_client.py rec NVDA --limit 6                  # 分析师评级按月
+python3 finnhub_client.py insider NVDA --days 90              # 内部人逐笔 + MSPR
+python3 finnhub_client.py earnings NVDA                       # 财报 surprise（4 季）
+python3 finnhub_client.py company NVDA                        # 估值 + 同业
 ```
 
 口径说明：
