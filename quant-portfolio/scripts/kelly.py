@@ -8,6 +8,11 @@
   2. 默认半凯利——凯利曲线的右侧是悬崖，左侧只是少赚
   3. 波动率高时进一步降仓——VIX 高说明环境不稳，p 更不可信
 
+判定阈值（2026-12-29 按半凯利口径重定）：
+  - 优势强度 edge_grade：看理论 f*（与半凯利/环境无关）——<10% 弱 / 10–20% 中等 / 20–30% 强 / ≥30% 可疑
+  - 执行仓位 position_level：看最终仓位——<2% 试探 / 2–7% 标准 / 7–15% 偏重 / ≥15% 重仓（仅在上限内）
+  旧阈值 5/15/25 是拿全凯利后的数当基准，半凯利+波动+闸门后公平优势（f*≈20%）只剩 ~5%，故重定。
+
 用法：
     python3 kelly.py --win-rate 0.55 --payoff 2.0 --equity 7300
     python3 kelly.py --from-backtest QQQ.US     # 用回测结果算
@@ -35,6 +40,48 @@ BASE = Path(__file__).resolve().parent.parent
 WIN_RATE_HAIRCUT = 0.85
 # 从未回测时的中性假设（略低于 50%，因为要扣成本）
 NEUTRAL_WIN_RATE = 0.45
+
+# 判定阈值（2026-12-29 按半凯利口径重定）
+# 旧阈值（5/15/25）是把「全凯利后的仓位」当基准拍的：半凯利 ×0.5 再乘波动率 × 闸门之后，
+# 一个公平优势（f*=20%）最终只剩 ~5%，「偏重 / 悬崖」几乎永远触发不到；
+# 而且默认单标的上限 max_pct=20% 时，>25% 根本不可达。
+# 现在拆成两件事，各用自己的尺子：
+#   EDGE     理论 f*（打折后胜率）→ 判断优势可不可信；过拟合只在 edge 上谈
+#   POSITION 最终仓位（已含半凯利/波动/闸门/上限）→ 判断执行轻重，阈值按半凯利重定
+EDGE_BANDS = [
+    (0.10, "弱（半凯利后 <5%）"),
+    (0.20, "中等（半凯利后 5–10%）"),
+    (0.30, "强（需 n≥30 且样本外仍有效，否则按中等处理）"),
+]
+POSITION_BANDS = [
+    (0.02, "极轻仓（试探）"),
+    (0.07, "标准仓位"),
+    (0.15, "偏重（需强优势支撑 + 组合有余量）"),
+]
+POSITION_HEAVY = "重仓（仅在上限内）→ 复核集中度/相关性"
+EDGE_CLIFF = "可疑（f* ≥30%：先怀疑胜率/赔率被高估，几乎必然过拟合）"
+
+
+def edge_grade(f_star: float) -> str:
+    """优势强度（看理论凯利 f*，与半凯利/环境无关）。"""
+    if f_star <= 0:
+        return "无优势（不下注）"
+    for hi, label in EDGE_BANDS:
+        if f_star < hi:
+            return label
+    return EDGE_CLIFF
+
+
+def position_level(f_final: float, capped: bool = False) -> str:
+    """执行仓位级别（看最终仓位比例，阈值按半凯利重定）。"""
+    if f_final <= 0:
+        return "不下注（无优势）"
+    label = POSITION_HEAVY
+    for hi, lab in POSITION_BANDS:
+        if f_final < hi:
+            label = lab
+            break
+    return ("顶到单标的上限 · " if capped else "") + label
 
 
 # ---------------------------------------------------------------- 基础公式
@@ -93,21 +140,23 @@ def volatility_factor(vix: float | None) -> float:
 def suggest(win_rate: float, payoff: float, equity: float,
             price: float | None = None, discount: float = 0.5,
             vix: float | None = None, gate_mult: float = 1.0,
-            haircut: bool = True, max_pct: float = 1.0) -> dict:
+            haircut: bool = True, max_pct: float = 0.2) -> dict:
     """给出建议仓位。
 
     equity:     账户总资产（现金+持仓市值，含融资时为净值）
     price:      股价（用于换算股数）
     gate_mult:  宏观/情绪闸门乘数（来自 gates.py）
-    max_pct:    单标的上限（默认 100%，实际应设为 0.2-0.35）
-    返回：理论凯利、半凯利、含波动率与闸门后的最终比例、金额、股数
+    max_pct:    单标的上限（默认 20%；0.2–0.35 为合理区间）
+    返回：理论凯利、半凯利、含波动率与闸门后的最终比例、金额、股数、
+          edge_grade（优势强度，看理论 f*）、position_level（执行仓位级别）
     """
     p_used = haircut_win_rate(win_rate) if haircut else win_rate
     f_star = kelly_fraction(p_used, payoff)
     f_half = f_star * discount
     vf = volatility_factor(vix)
-    f_final = f_half * vf * gate_mult
-    f_final = max(0.0, min(f_final, max_pct))
+    f_raw = f_half * vf * gate_mult
+    capped = bool(f_raw > 0 and f_raw >= max_pct - 1e-12)
+    f_final = max(0.0, min(f_raw, max_pct))
 
     out = {
         "input": {
@@ -125,7 +174,10 @@ def suggest(win_rate: float, payoff: float, equity: float,
         "volatility_factor": vf,
         "final_pct": round(f_final * 100, 2),
         "final_amount": round(equity * f_final, 2),
-        "verdict": _verdict(f_final),
+        "capped": capped,
+        "edge_grade": edge_grade(f_star),
+        "position_level": position_level(f_final, capped),
+        "verdict": position_level(f_final, capped),
     }
     if price and price > 0:
         out["suggested_shares"] = int(equity * f_final / price)
@@ -133,17 +185,8 @@ def suggest(win_rate: float, payoff: float, equity: float,
 
 
 def _verdict(f: float) -> str:
-    if f <= 0:
-        return "不下注（无优势）"
-    if f < 0.05:
-        return "极轻仓（试探）"
-    if f < 0.15:
-        return "标准仓位"
-    if f < 0.25:
-        return "偏重（需强优势支撑）"
-    if f < 0.5:
-        return "重仓（已接近悬崖）"
-    return "⚠️ 极端仓位，几乎必然过拟合"
+    """向后兼容：等价于 position_level(f)。"""
+    return position_level(f)
 
 
 def compare_with_current(suggested: dict, current_shares: float,
@@ -215,8 +258,8 @@ def main():
     ap.add_argument("--from-backtest", dest="bt_symbol", help="从回测推胜率")
     ap.add_argument("--years", type=int, default=4)
     ap.add_argument("--current-shares", type=float, help="当前持股数，用于对比")
-    ap.add_argument("--max-pct", type=float, default=1.0, dest="max_pct",
-                    help="单标的上限（如 0.35 = 最多 35%%）")
+    ap.add_argument("--max-pct", type=float, default=0.2, dest="max_pct",
+                    help="单标的上限（默认 0.2 = 最多 20%%）")
     ap.add_argument("--no-haircut", action="store_true")
     ap.add_argument("--json", action="store_true")
     args = ap.parse_args()
@@ -247,7 +290,7 @@ def main():
     i = s["input"]
     print(f"\n胜率 {i['win_rate_raw']:.1%} → 打折后 {i['win_rate_used']:.1%}"
           f" × 赔率 {i['payoff']:.2f}")
-    print(f"凯利理论仓位   {s['kelly_full_pct']:>6.2f}%")
+    print(f"凯利理论仓位   {s['kelly_full_pct']:>6.2f}%　优势强度：{s['edge_grade']}")
     print(f"{int((1-i['discount'])*10)/10:.0%} 折扣后     {s['half_kelly_pct']:>6.2f}%")
     print(f"波动率系数     {s['volatility_factor']:>6.2f}  (VIX={i['vix']})")
     print(f"闸门乘数       {i['gate_mult']:>6.2f}")

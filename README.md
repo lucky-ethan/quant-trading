@@ -145,9 +145,9 @@ if pcr < 0.5:
 
 ### 五层结构
 
-<img src="docs/arch-layers.svg" alt="五层架构" width="100%">
+<img src="docs/arch-layers.png" alt="五层架构" width="100%">
 
-> 可编辑源：[`docs/arch-layers.drawio`](docs/arch-layers.drawio) — 用 draw.io 打开可改结构、配色、文字
+> 矢量版：[`docs/arch-layers.svg`](docs/arch-layers.svg)　可编辑源：[`docs/arch-layers.drawio`](docs/arch-layers.drawio) — 用 draw.io 打开可改结构、配色、文字
 >
 > 2026-12 更新：加入 **`quant-history`**（历史借鉴，与 workflow 平级、消费其产物）和**数据源层**
 > （Longbridge 主源 + 5 个免费补充源：金十 / Finnhub / yfinance / CBOE · 财政部 / SEC）。
@@ -166,9 +166,9 @@ if pcr < 0.5:
 
 ### 数据流
 
-<img src="docs/data-flow.svg" alt="数据流" width="100%">
+<img src="docs/data-flow.png" alt="数据流" width="100%">
 
-> 可编辑源：[`docs/data-flow.drawio`](docs/data-flow.drawio)
+> 矢量版：[`docs/data-flow.svg`](docs/data-flow.svg)　可编辑源：[`docs/data-flow.drawio`](docs/data-flow.drawio)
 >
 > 2026-12 更新：补充源（金十 MCP / Finnhub MCP / yfinance 期权 / CBOE · 财政部 / SEC EDGAR）经各自 client 或 MCP 接入
 > → `news_audit` / `yf_options` / `macro` · `sec` → `scan.py` → 模型判断 → `validate_report` → 证据台账。
@@ -491,9 +491,9 @@ python3 quant-signals/scripts/event_levels.py --symbol ANT.US --event-date 2026-
 
 ## 方法论：四步递进
 
-<img src="docs/methodology.svg" alt="方法论四步" width="100%">
+<img src="docs/methodology.png" alt="方法论四步" width="100%">
 
-> 可编辑源：[`docs/methodology.drawio`](docs/methodology.drawio)
+> 矢量版：[`docs/methodology.svg`](docs/methodology.svg)　可编辑源：[`docs/methodology.drawio`](docs/methodology.drawio)
 
 完整内容见 `quant-workflow/references/analysis-framework.md` 与 `workflow-sop.md`。
 
@@ -946,7 +946,7 @@ python3 quant-portfolio/scripts/kelly.py \
 
 ```
 胜率 55.0% → 打折后 46.8% × 赔率 2.00
-凯利理论仓位    20.13%
+凯利理论仓位    20.13%　优势强度：强（需 n≥30 且样本外仍有效，否则按中等处理）
 50% 折扣后      10.06%
 波动率系数       0.75  (VIX=21.7)
 闸门乘数         0.68
@@ -960,6 +960,9 @@ python3 quant-portfolio/scripts/kelly.py \
   3. × 波动 0.75       7.54%　(去掉 2.52pp)
   4. × 闸门 0.68       5.13%　(去掉 2.42pp)
 ```
+
+**判定分两把尺子**（2026-12-29 按半凯利口径重定）：**优势强度**看理论 f*（<10% 弱 / 10–20% 中等 / 20–30% 强 / ≥30% 可疑——过拟合只在 edge 上谈）；
+**执行仓位**看最终仓位（<2% 试探 / 2–7% 标准 / 7–15% 偏重 / ≥15% 或顶到上限=重仓），`max_pct` 默认 20%。旧阈值 5/15/25 是对全凯利拍的，半凯利后公平优势只剩 ~5%，已废弃。
 
 **怎么读**：
 
@@ -1352,11 +1355,12 @@ python3 quant-research/scripts/swing_edge_study.py --universe sector --no-turtle
 
 ## 图的编辑
 
-所有架构图同时提供两种格式：
+所有架构图同时提供三种格式：
 
 | 文件 | 用途 |
 |---|---|
-| `docs/*.svg` | README 直接引用，矢量无损 |
+| `docs/*.png` | **README 直接引用**（2x 导出）——有些预览器（WebView / 文档预览）不认 SVG 的滤镜，PNG 最稳 |
+| `docs/*.svg` | 矢量无损（浏览器 / GitHub / 幻灯片用这个） |
 | `docs/*.drawio` | 用 [draw.io](https://app.diagrams.net) 打开可编辑 |
 
 **样式**：卡片式设计（白底 + 左侧色条 + 线性图标 + 渐变 + 投影 + 层级标签），
@@ -1368,11 +1372,12 @@ drawio 版保留了渐变（gradientColor）与投影（shadow），打开即是
 **重新生成**：布局定义在 `scripts/gen_diagrams.py`，改完跑：
 
 ```bash
-python3 scripts/gen_diagrams.py              # 全部重新生成
+python3 scripts/gen_diagrams.py              # 全部重新生成（SVG + drawio）
 python3 scripts/gen_diagrams.py --only data-flow   # 只改一张
+python3 scripts/gen_diagrams.py --png        # 同时重导 docs/*.png（需本机 Chrome，缺了自动跳过）
 ```
 
-脚本从同一份布局定义同时产出 SVG 与 drawio，保证两个版本永远一致。
+脚本从同一份布局定义同时产出 SVG 与 drawio，保证两版永远一致；`--png` 用 Chrome headless 以 2x 导出 README 用的 PNG。
 
 ---
 

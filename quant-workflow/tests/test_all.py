@@ -235,6 +235,25 @@ check("max_pct 生效（不超15%）", sug2["final_pct"] <= 15.0)
 sug3 = kelly.suggest(0.45, 1.0, 100_000)
 check("弱优势 → 仓位近0", sug3["final_pct"] < 1)
 
+# 半凯利口径阈值重定（2026-12-29）：优势强度看 f*，执行仓位看最终仓位
+sug_ex = kelly.suggest(0.55, 2.0, 5000, vix=21.7, gate_mult=0.68, max_pct=0.2)
+check("阈值重定：f*=20.13% → 优势强度「强」", sug_ex["edge_grade"].startswith("强"),
+      sug_ex["edge_grade"])
+check("阈值重定：final 5.13% → 标准仓位", sug_ex["position_level"] == "标准仓位",
+      sug_ex["position_level"])
+check("优势强度：f*<10% → 弱", kelly.edge_grade(0.05).startswith("弱"))
+check("优势强度：10–20% → 中等", kelly.edge_grade(0.15).startswith("中等"))
+check("优势强度：≥30% → 可疑", kelly.edge_grade(0.35).startswith("可疑"))
+check("优势强度：0 → 无优势", kelly.edge_grade(0.0).startswith("无优势"))
+check("执行仓位：<2% → 极轻仓", kelly.position_level(0.015).startswith("极轻仓"))
+check("执行仓位：2–7% → 标准仓位", kelly.position_level(0.05) == "标准仓位")
+check("执行仓位：7–15% → 偏重", kelly.position_level(0.10).startswith("偏重"))
+check("执行仓位：≥15% → 重仓", kelly.position_level(0.16).startswith("重仓"))
+check("顶到上限时带标记", kelly.position_level(0.20, True).startswith("顶到单标的上限"))
+sug_cap = kelly.suggest(0.6, 2.0, 100_000, haircut=False)   # 默认 max_pct=0.2
+check("默认单标的上限 20% 且标记 capped", sug_cap["final_pct"] == 20.0 and sug_cap["capped"] is True)
+check("未触上限时 capped=False", sug["capped"] is False)
+
 cmp = kelly.compare_with_current(
     {"final_pct": 10.0, "final_amount": 10_000}, 100, 200.0, 100_000)
 check("超配检测：100股@200=2万>1万", cmp["excess_amount"] == 10_000)

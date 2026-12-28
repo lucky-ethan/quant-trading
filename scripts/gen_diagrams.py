@@ -16,12 +16,16 @@
 用法：
     python3 scripts/gen_diagrams.py
     python3 scripts/gen_diagrams.py --only arch-layers
+    python3 scripts/gen_diagrams.py --png          # 同时导出 docs/*.png（README 用，需 Chrome）
 """
 
 from __future__ import annotations
 
 import argparse
 import html
+import shutil
+import subprocess
+import tempfile
 from pathlib import Path
 
 OUT = Path(__file__).resolve().parent.parent / "docs"
@@ -446,9 +450,36 @@ def render_drawio(name: str, spec: dict) -> str:
 '''
 
 
+_CHROME_CANDIDATES = [
+    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+    "google-chrome", "chromium", "chromium-browser",
+]
+
+
+def export_png(svg_path: Path, spec: dict) -> bool:
+    """用本机 Chrome headless 把 SVG 导出成 2x PNG（README 展示用；某些预览器不认 SVG 滤镜）。"""
+    exe = next((c for c in _CHROME_CANDIDATES
+                if Path(c).exists() or shutil.which(c)), None)
+    if not exe:
+        return False
+    png = svg_path.with_suffix(".png")
+    w, h = spec["w"] + 20, spec["h"] + 20
+    cmd = [exe, "--headless=old", "--no-sandbox", "--disable-gpu", "--in-process-gpu",
+           "--hide-scrollbars", "--force-device-scale-factor=2",
+           f"--user-data-dir={tempfile.gettempdir()}/quant-diagram-chrome",
+           f"--screenshot={png}", f"--window-size={w},{h}", svg_path.as_uri()]
+    try:
+        subprocess.run(cmd, capture_output=True, timeout=90)
+        return png.exists()
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def main():
     ap = argparse.ArgumentParser(description="生成 SVG 与 drawio 架构图")
     ap.add_argument("--only", default=None)
+    ap.add_argument("--png", action="store_true",
+                    help="同时导出 2x PNG（README 引用；需本机 Chrome/Chromium，缺了自动跳过）")
     a = ap.parse_args()
 
     OUT.mkdir(parents=True, exist_ok=True)
@@ -463,7 +494,10 @@ def main():
         dio_p = OUT / f"{name}.drawio"
         svg_p.write_text(render_svg(name, spec), encoding="utf-8")
         dio_p.write_text(render_drawio(name, spec), encoding="utf-8")
-        print(f"  ✅ {name}: {svg_p.stat().st_size//1024}KB + {dio_p.stat().st_size//1024}KB")
+        msg = f"  ✅ {name}: {svg_p.stat().st_size//1024}KB + {dio_p.stat().st_size//1024}KB"
+        if a.png:
+            msg += " + PNG" if export_png(svg_p, spec) else "（PNG 跳过：未找到 Chrome）"
+        print(msg)
 
 
 if __name__ == "__main__":
