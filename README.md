@@ -4,6 +4,7 @@
 
 不是"AI 选股神器"。这个项目最想做的事，是帮你**避免犯大错**，而不是承诺收益。
 
+[![CI](https://github.com/lucky-ethan/quant-trading/actions/workflows/ci.yml/badge.svg)](https://github.com/lucky-ethan/quant-trading/actions/workflows/ci.yml)
 [![Tests](https://img.shields.io/badge/tests-passing-brightgreen)]()
 [![Python](https://img.shields.io/badge/python-3.10%2B-blue)]()
 [![License](https://img.shields.io/badge/license-MIT-green)]()
@@ -733,8 +734,9 @@ python3 quant-workflow/scripts/doctor.py
 ### 首次运行
 
 ```bash
-# 测试
-cd quant-workflow/tests && python3 test_all.py     # 自测全部断言（+ history 自测）
+# 测试（无需 Longbridge / 网络：只装 pandas + numpy 就能跑）
+bash scripts/ci.sh                                  # 编译 + 两套测试 + 校验示例报告
+cd quant-workflow/tests && python3 test_all.py      # 只跑主测试（445 条）
 
 # 个股扫描
 cd ../scripts && python3 scan.py --symbols NVDA.US --market US
@@ -1447,6 +1449,21 @@ python3 scripts/gen_diagrams.py --png        # 同时重导 docs/*.png（需本�
 脚本从同一份布局定义同时产出 SVG 与 drawio，保证两版永远一致；`--png` 用 Chrome headless 以 2x 导出 README 用的 PNG。
 
 ---
+
+## 工程与 CI（2026-12-30 新增）
+
+```bash
+bash scripts/ci.sh        # 本地一条命令：编译 → workflow 测试 → history 测试 → 校验全部示例报告
+```
+
+- **离线、无 key**：依赖只有 pandas + numpy（不联网、不需要 Longbridge / MCP key；测试全部用假数据/本地 fixture），
+  在全新 venv 里实测通过
+- CI 配置：GitHub Actions [`.github/workflows/ci.yml`](.github/workflows/ci.yml)（push / PR 自动跑）；
+  Gitee Go [`.workflow/ci.yml`](.workflow/ci.yml)（需在 Gitee 仓库页 DevOps → Gitee Go 手动开通一次）
+- 两侧调用同一个 `scripts/ci.sh`，口径一致：
+  ① `compileall` 全部脚本 ② `quant-workflow/tests`（445 条）③ `quant-history/tests`（31 条）
+  ④ 3 份示例报告校验（ant 34/34、nvda 30/30、nvda 观点卡 31/31 → 全部 100/100）
+- 规矩：新增功能必须带测试、示例报告必须过校验；**CI 红 = 不合入**
 
 ## 自定义
 

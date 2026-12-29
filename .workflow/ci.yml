@@ -1,0 +1,29 @@
+# Gitee Go 流水线（与 .github/workflows/ci.yml 同口径：都调用 scripts/ci.sh）
+# ⚠️ 启用前提（API 做不到，需手动一次）：
+#   Gitee 仓库页 → DevOps → Gitee Go → 同意并开通 → 新建流水线 → 代码视图 → 粘贴/指向本文件 → 保存
+version: '1.0'
+
+name: quant-ci
+
+displayName: quant-trading CI（编译 + 测试 + 示例校验）
+
+triggers:
+  trigger: auto
+  push:
+    branches:
+      precise:
+        - master
+
+stages:
+  - name: test
+    displayName: 离线自检
+    strategy: naturally
+    trigger: auto
+    steps:
+      - step: build@python
+        name: ci
+        displayName: 运行 scripts/ci.sh
+        pythonVersion: '3.10'
+        commands:
+          - pip3 install -q pandas numpy || pip3 install -q -i https://pypi.tuna.tsinghua.edu.cn/simple pandas numpy
+          - bash scripts/ci.sh

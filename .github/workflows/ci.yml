@@ -1,0 +1,33 @@
+# GitHub Actions CI（2026-12-30，第 4 批）
+# 只做离线自检：编译 + 两套测试 + 示例报告校验（bash scripts/ci.sh）
+# 不联网、不需要 Longbridge / MCP / Finnhub key —— 第三方依赖只有 pandas + numpy
+name: CI
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install pandas numpy
+
+      - name: Run CI checks (compile + tests + examples)
+        run: bash scripts/ci.sh

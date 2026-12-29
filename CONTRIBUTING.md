@@ -26,7 +26,7 @@ longbridge auth          # 需要 Longbridge 账户
 
 # 验证
 cd quant-workflow/scripts && python3 doctor.py
-cd ../tests && python3 test_all.py     # 应为 161 通过
+bash scripts/ci.sh                     # 离线自检：编译 + 两套测试 + 示例报告校验（CI 同款）
 ```
 
 ---
@@ -36,7 +36,7 @@ cd ../tests && python3 test_all.py     # 应为 161 通过
 ### 1. 改代码前先跑测试
 
 ```bash
-cd quant-workflow/tests && python3 test_all.py
+bash scripts/ci.sh          # 或只跑：cd quant-workflow/tests && python3 test_all.py
 ```
 
 **测试不过，先搞清楚是环境问题还是代码问题。**

@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# 本地 / CI 统一自检入口（2026-12-30，第 4 批）
+#   bash scripts/ci.sh
+# 干四件事：编译 → quant-workflow 测试 → quant-history 测试 → 校验全部示例报告
+# 依赖：Python ≥3.10、pandas、numpy（仅此；不联网、不需要 Longbridge / MCP key）
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+echo "== [1/4] 编译全部脚本 =="
+python3 -m compileall -q quant-core/scripts quant-signals/scripts quant-portfolio/scripts \
+  quant-research/scripts quant-workflow/scripts quant-history/scripts quant-history/tests
+
+echo "== [2/4] quant-workflow 测试 =="
+(cd quant-workflow/tests && python3 test_all.py) | tail -3
+
+echo "== [3/4] quant-history 测试 =="
+(cd quant-history/tests && python3 test_all.py) | tail -3
+
+echo "== [4/4] 校验示例报告 =="
+python3 quant-workflow/scripts/validate_report.py examples/ant-report-20261220.md | head -1
+python3 quant-workflow/scripts/validate_report.py examples/nvda-report-20261213.md | head -1
+python3 quant-workflow/scripts/validate_report.py examples/nvda-thesis-20261229.md --profile thesis | head -1
+
+echo "== CI 全部通过 =="
