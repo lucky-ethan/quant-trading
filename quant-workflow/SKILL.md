@@ -44,7 +44,7 @@ python3 doctor.py --json     # 机器可读
 ```
 
 检查 8 类：Python 版本、pandas/numpy、Longbridge 安装、登录状态、数据连通、
-五个 skill 完整性、跨 skill 依赖加载、配置文件就绪度。
+六个 skill 完整性、跨 skill 依赖加载、配置文件就绪度。
 
 **每一项失败都会给出可直接执行的修复命令**，结尾汇总去重后的问题清单。
 
@@ -325,8 +325,8 @@ python3 scan.py --symbols A B C --serial      # 串行，调试用
 更完整的历史沉淀（快照对比 + 经验库）用 `quant-history`：
 
 ```bash
-python3 ~/.workbuddy/skills/quant-history/scripts/snapshot.py --note "判断说明"
-python3 ~/.workbuddy/skills/quant-history/scripts/compare.py
+python3 ../quant-history/scripts/snapshot.py --note "判断说明"
+python3 ../quant-history/scripts/compare.py
 ```
 
 ## 三条铁律

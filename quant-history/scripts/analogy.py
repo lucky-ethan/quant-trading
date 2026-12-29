@@ -26,25 +26,31 @@ import json
 import sys
 from pathlib import Path
 
+# --- 跨 skill 路径引导（勿删）---
+import sys as _sys
+from pathlib import Path as _Path
+_sys.path.insert(0, str(_Path(__file__).resolve().parent))
+import _bootstrap as _bs
+_bs.ensure_paths("history", _Path(__file__).resolve().parent.parent)
+# --- end ---
+
 HERE = Path(__file__).resolve().parent
 SKILL_ROOT = HERE.parent
 SIG_CFG = SKILL_ROOT / "config" / "signals.json"
-
-# 复用 quant-core 的指标与数据
-sys.path.insert(0, str(Path.home() / ".workbuddy" / "skills" / "quant-core" / "scripts"))
-sys.path.insert(0, str(Path.home() / ".workbuddy" / "skills" / "quant-signals" / "scripts"))
-sys.path.insert(0, str(Path.home() / ".workbuddy" / "skills" / "quant-workflow" / "scripts"))
-try:
-    import _bootstrap as _bs
-    _bs.ensure_paths("workflow", Path.home() / ".workbuddy" / "skills" / "quant-workflow")
-except Exception:
-    pass
 
 import numpy as np
 import pandas as pd
 
 import indicators as ind
 from data_adapter import DataError, completed_bars, get_provider
+
+
+def _wf_config(name: str) -> Path:
+    """quant-workflow/config 下的文件（随项目位置定位，不写死 ~/.workbuddy）。"""
+    root = _bs.find_root(SKILL_ROOT)
+    if root is None:
+        return Path(name)
+    return root / "quant-workflow" / "config" / name
 
 
 def load_signals() -> dict:
@@ -129,7 +135,7 @@ def forward_stats(feat: pd.DataFrame, hits: pd.DatetimeIndex,
 
 def load_group_symbols(group: str) -> list[str]:
     """从 quant-workflow 的 watchlist 读一组标的"""
-    cfg = Path.home() / ".workbuddy/skills/quant-workflow/config/watchlist.json"
+    cfg = _wf_config("watchlist.json")
     if not cfg.exists():
         return []
     try:

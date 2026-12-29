@@ -1,6 +1,6 @@
 ---
 name: quant-core
-description: 量化底层数据层。提供 Longbridge 数据适配、技术指标（ADX/ATR/Hurst/MACD/布林/唐奇安）、市场交易规则（美股/港股/A股的涨跌停、手数、成本）、数据校验防投毒。当需要取行情数据、算指标、判断涨跌停或校验数据真伪时使用。这是 quant 系列的基础层，其他四个 skill 都依赖它。
+description: 量化底层数据层。提供 Longbridge 数据适配、技术指标（ADX/ATR/Hurst/MACD/布林/唐奇安）、市场交易规则（美股/港股/A股的涨跌停、手数、成本）、数据校验防投毒。当需要取行情数据、算指标、判断涨跌停或校验数据真伪时使用。这是 quant 系列的基础层，其余五个 skill 都直接或间接依赖它。
 ---
 
 # quant-core · 量化底层

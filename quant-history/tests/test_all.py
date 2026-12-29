@@ -17,7 +17,8 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 SKILL = HERE.parent
 sys.path.insert(0, str(SKILL / "scripts"))
-sys.path.insert(0, str(Path.home() / ".workbuddy" / "skills" / "quant-core" / "scripts"))
+import _bootstrap as _bs   # 随项目位置定位上游 skill，不写死 ~/.workbuddy
+_bs.ensure_paths("history", SKILL)
 
 import pandas as pd
 import numpy as np

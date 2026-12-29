@@ -8,7 +8,7 @@
   3. 从本文件位置向上逐级探测（最多 5 层）
   4. 从当前工作目录向上逐级探测
 
-只要五个目录平级放在任意位置即可，例如：
+只要 quant-* 目录平级放在任意位置即可，例如：
     ~/projects/quant/{quant-core, quant-signals, ...}
     ~/.workbuddy/skills/...       （WorkBuddy）
     ~/.claude/skills/...          （Claude Code）
@@ -27,6 +27,7 @@ _FALLBACK = {
     "portfolio": ["core"],
     "research": ["core", "signals"],
     "workflow": ["core", "signals", "portfolio", "research"],
+    "history": ["workflow"],
 }
 
 PREFIX = "quant-"
@@ -134,7 +135,7 @@ def require(this: str, this_dir: Path | None = None) -> None:
     if not added:
         raise RuntimeError(
             "找不到 quant 项目根目录（应包含 quant-core 等兄弟目录）。\n"
-            "请确认五个目录平级放置，或用环境变量显式指定：\n"
+            "请确认 quant-* 目录平级放置，或用环境变量显式指定：\n"
             "  macOS/Linux:  export QUANT_SKILLS_ROOT=/path/to/parent\n"
             '  PowerShell:   $env:QUANT_SKILLS_ROOT="C:\\path\\to\\parent"'
         )

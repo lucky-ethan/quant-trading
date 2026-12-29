@@ -1,3 +1,8 @@
+---
+name: quant-history
+description: 量化历史借鉴与自我进化层。存档观察池快照、对比两次之间变化、用事件研究法算「历史上出现这个信号后来怎样」、检测数据/信号噪音、沉淀经验（lessons）与决策日志（journal）并按真实行情对账。当需要「上次判断对不对」「类似历史情况概率」「复盘」「积累经验」时使用。依赖 quant-workflow（及其上游 core/signals/portfolio/research）。
+---
+
 # quant-history · 历史借鉴与自我进化
 
 **把每一次分析变成可累积的知识资产。**不是又跑一遍统计，而是让历史数据反过来改进判断。

@@ -13,7 +13,7 @@
   3. Longbridge CLI 是否安装
   4. Longbridge 是否已登录（token 有效）
   5. Longbridge 能否取到数据（实际请求一次）
-  6. 五个 skill 目录是否齐全
+  6. 六个 skill 目录是否齐全（core / signals / portfolio / research / workflow / history）
   7. 各 skill 的 bootstrap 能否正确加载依赖
   8. 配置文件是否就绪（缺的会给出生成命令）
   9. WorkBuddy 自定义 MCP（可选补充源：金十 / Finnhub）—— 只报是否已配置，不打印密钥
@@ -30,7 +30,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve()
 SKILL_DIR = HERE.parent.parent             # .../quant-workflow
-SKILLS_ROOT = SKILL_DIR.parent             # 五个目录的父目录（任意位置）
+SKILLS_ROOT = SKILL_DIR.parent             # 六个目录的父目录（任意位置）
 
 OK, WARN, FAIL = "✅", "⚠️", "❌"
 results: list[dict] = []
@@ -195,7 +195,7 @@ def check_data_access(quick: bool = False):
 
 # ---------------------------------------------------------------- 6. skill 完整性
 
-REQUIRED = ["core", "signals", "portfolio", "research", "workflow"]
+REQUIRED = ["core", "signals", "portfolio", "research", "workflow", "history"]
 
 
 def check_skills():
@@ -208,7 +208,7 @@ def check_skills():
         else:
             missing.append(name)
             add(f"skill: quant-{name}", "fail", "目录或 scripts/ 缺失",
-                "五个目录必须平级放在同一位置，例如：\n"
+                "六个 quant-* 目录必须平级放在同一位置，例如：\n"
                 + "\n".join(f"  <任意目录>/quant-{m}" for m in REQUIRED)
                 + "\n若已放在别处，用环境变量指定父目录：\n"
                 "  export QUANT_SKILLS_ROOT=/path/to/parent")
@@ -220,12 +220,17 @@ def check_bootstrap():
         sys.path.insert(0, str(SKILL_DIR / "scripts"))
         import _bootstrap
         loaded = _bootstrap.ensure_paths("workflow", SKILL_DIR)
-        if len(loaded) == 5:
+        try:
+            _root = _bootstrap.find_root(SKILL_DIR)
+            _want = len(_bootstrap._chain("workflow", _bootstrap._load_deps(_root)))
+        except Exception:  # noqa: BLE001
+            _want = 5
+        if len(loaded) == _want:
             add("跨 skill 依赖加载", "ok", " / ".join(loaded))
             return True
         add("跨 skill 依赖加载", "warn",
-            f"只加载了 {len(loaded)}/5：{loaded}",
-            "确认五个目录在同一父目录下且以 quant- 开头；\n"
+            f"只加载了 {len(loaded)}/{_want}：{loaded}",
+            "确认六个 quant-* 目录在同一父目录下且以 quant- 开头；\n"
             "或显式指定：export QUANT_SKILLS_ROOT=/path/to/parent")
         return False
     except Exception as e:

@@ -347,18 +347,30 @@ check("不存在的模板返回空", tpl.render_file("nope.md", {}) == "")
 print("== 环境自检（doctor） ==")
 import doctor as doc
 
-check("REQUIRED 含五个 skill", len(doc.REQUIRED) == 5)
+check("REQUIRED 含六个 skill（含 history）", len(doc.REQUIRED) == 6 and "history" in doc.REQUIRED)
 check("REQUIRED 顺序以 core 开头", doc.REQUIRED[0] == "core")
 # 根目录名可以是任意值（不再绑定 skills/.workbuddy 等约定）
 check("SKILLS_ROOT 已定位", doc.SKILLS_ROOT is not None and doc.SKILLS_ROOT.exists(),
       f"实际 {doc.SKILLS_ROOT}")
-check("SKILLS_ROOT 下含五个 skill",
+check("SKILLS_ROOT 下含六个 skill",
       all((doc.SKILLS_ROOT / f"quant-{n}").exists() for n in doc.REQUIRED))
 check("SKILL_DIR 指向 workflow", doc.SKILL_DIR.name == "quant-workflow")
 
 # 五个 skill 目录都应存在
 for _n in doc.REQUIRED:
     check(f"目录存在 {_n}", (doc.SKILLS_ROOT / f"quant-{_n}" / "scripts").exists())
+
+# 所有 skill 的 SKILL.md 必须带 YAML frontmatter（name + description），否则加载器识别不了
+for _n in doc.REQUIRED:
+    _md = (doc.SKILLS_ROOT / f"quant-{_n}" / "SKILL.md").read_text(encoding="utf-8")
+    _head = _md.split("---", 2)[1] if _md.startswith("---") else ""
+    check(f"frontmatter 完整 quant-{_n}",
+          _md.startswith("---") and f"name: quant-{_n}" in _head and "description:" in _head)
+
+# 依赖表必须含 history（否则 history 脚本 ensure_paths 拿不到上游）
+import json as _json
+_deps = _json.loads((doc.SKILLS_ROOT / "quant-core" / "config" / "_deps.json").read_text(encoding="utf-8"))["depends"]
+check("依赖表含 history → workflow", _deps.get("history") == ["workflow"])
 
 # add() 去重逻辑
 doc.SILENT = True

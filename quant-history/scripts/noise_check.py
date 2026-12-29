@@ -22,18 +22,27 @@ import json
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path.home() / ".workbuddy" / "skills" / "quant-core" / "scripts"))
-try:
-    import _bootstrap as _bs
-    _bs.ensure_paths("workflow", Path.home() / ".workbuddy" / "skills" / "quant-workflow")
-except Exception:
-    pass
+# --- 跨 skill 路径引导（勿删）---
+import sys as _sys
+from pathlib import Path as _Path
+_sys.path.insert(0, str(_Path(__file__).resolve().parent))
+import _bootstrap as _bs
+_bs.ensure_paths("history", _Path(__file__).resolve().parent.parent)
+# --- end ---
 
 import numpy as np
 import pandas as pd
 
 import indicators as ind
 from data_adapter import DataError, completed_bars, get_provider
+
+
+def _wf_config(name: str) -> Path:
+    """quant-workflow/config 下的文件（随项目位置定位，不写死 ~/.workbuddy）。"""
+    root = _bs.find_root(Path(__file__).resolve().parent.parent)
+    if root is None:
+        return Path(name)
+    return root / "quant-workflow" / "config" / name
 
 
 def check(provider, symbol: str) -> dict:
@@ -160,7 +169,7 @@ def main():
     a = ap.parse_args()
 
     if a.group:
-        cfg = Path.home() / ".workbuddy/skills/quant-workflow/config/watchlist.json"
+        cfg = _wf_config("watchlist.json")
         try:
             d = json.loads(cfg.read_text(encoding="utf-8"))
         except Exception:

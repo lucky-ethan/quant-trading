@@ -35,12 +35,13 @@ HERE = Path(__file__).resolve().parent
 SKILL_ROOT = HERE.parent
 CFG_PATH = SKILL_ROOT / "config" / "paths.json"
 
-sys.path.insert(0, str(Path.home() / ".workbuddy" / "skills" / "quant-core" / "scripts"))
-try:
-    import _bootstrap as _bs
-    _bs.ensure_paths("core", Path.home() / ".workbuddy" / "skills" / "quant-core")
-except Exception:
-    pass
+# --- 跨 skill 路径引导（勿删）---
+import sys as _sys
+from pathlib import Path as _Path
+_sys.path.insert(0, str(_Path(__file__).resolve().parent))
+import _bootstrap as _bs
+_bs.ensure_paths("history", _Path(__file__).resolve().parent.parent)
+# --- end ---
 
 
 def load_cfg() -> dict:

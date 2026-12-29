@@ -689,6 +689,7 @@ ln -s $(pwd)/quant-signals   ~/.workbuddy/skills/quant-signals
 ln -s $(pwd)/quant-portfolio ~/.workbuddy/skills/quant-portfolio
 ln -s $(pwd)/quant-research  ~/.workbuddy/skills/quant-research
 ln -s $(pwd)/quant-workflow  ~/.workbuddy/skills/quant-workflow
+ln -s $(pwd)/quant-history   ~/.workbuddy/skills/quant-history
 ```
 
 然后对 AI 说「分析一下 NVDA」即可。
@@ -1091,12 +1092,12 @@ git clone https://github.com/lucky-ethan/quant-trading.git ~/quant-trading
 cd ~/quant-trading
 
 # WorkBuddy
-for s in core signals portfolio research workflow; do
+for s in core signals portfolio research workflow history; do
   ln -sfn ~/quant-trading/quant-$s ~/.workbuddy/skills/quant-$s
 done
 
 # Claude Code
-for s in core signals portfolio research workflow; do
+for s in core signals portfolio research workflow history; do
   ln -sfn ~/quant-trading/quant-$s ~/.claude/skills/quant-$s
 done
 ```
@@ -1285,7 +1286,7 @@ ADX<18 且 ER<0.20     → RANGE       网格/布林带
 
 ### 7. 可独立裁剪
 
-五个 skill 职责单一，`portfolio` 不依赖 `signals`。
+六个 skill 职责单一，`portfolio` 不依赖 `signals`。
 
 只要仓位管理？拿走 `core + portfolio`。只要回测？拿走 `core + signals + research`。
 

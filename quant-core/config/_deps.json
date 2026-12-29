@@ -6,6 +6,7 @@
     "signals": ["core"],
     "portfolio": ["core"],
     "research": ["core", "signals"],
-    "workflow": ["core", "signals", "portfolio", "research"]
+    "workflow": ["core", "signals", "portfolio", "research"],
+    "history": ["workflow"]
   }
 }

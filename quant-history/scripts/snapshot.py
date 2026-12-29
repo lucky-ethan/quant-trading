@@ -22,12 +22,27 @@ from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+# --- 跨 skill 路径引导（勿删）---
+import sys as _sys
+from pathlib import Path as _Path
+_sys.path.insert(0, str(_Path(__file__).resolve().parent))
+import _bootstrap as _bs
+_bs.ensure_paths("history", _Path(__file__).resolve().parent.parent)
+# --- end ---
+
 HERE = Path(__file__).resolve().parent
 SKILL_ROOT = HERE.parent
 CFG_PATH = SKILL_ROOT / "config" / "paths.json"
 
-# 复用 quant-workflow 的统计能力，不重复实现
-WF_SCRIPTS = Path.home() / ".workbuddy" / "skills" / "quant-workflow" / "scripts"
+
+def _wf_path(*parts: str) -> Path:
+    """quant-workflow 下的路径（随项目位置定位，不写死 ~/.workbuddy）。"""
+    root = _bs.find_root(SKILL_ROOT)
+    if root is None:
+        raise RuntimeError(
+            "找不到 quant 项目根目录（quant-* 需与 quant-core 平级）；"
+            "可设置环境变量 QUANT_SKILLS_ROOT=/path/to/parent")
+    return root.joinpath("quant-workflow", *parts)
 
 
 def load_cfg() -> dict:
@@ -40,14 +55,14 @@ def resolve_root(cfg: dict) -> Path:
 
 
 def run_stats(group: str) -> dict:
-    """调用 watchlist_stats.py 拿结构化数据"""
-    script = WF_SCRIPTS / "watchlist_stats.py"
+    """调用 watchlist_stats.py 拿结构化数据（复用 quant-workflow 的统计能力）"""
+    script = _wf_path("scripts", "watchlist_stats.py")
     if not script.exists():
         raise RuntimeError(f"找不到统计脚本：{script}")
     r = subprocess.run(
         [sys.executable, str(script), "--group", group, "--json"],
         capture_output=True, text=True, timeout=600,
-        cwd=str(WF_SCRIPTS),
+        cwd=str(script.parent),
     )
     if r.returncode != 0:
         raise RuntimeError(f"统计失败：{(r.stderr or r.stdout)[:300]}")
