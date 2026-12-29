@@ -270,8 +270,9 @@ def render_one(r: dict) -> str:
             f"| {row['symbol']} | {row['close']:.2f} | {row['ret_1d']:+.2f} | "
             f"{row['ret_5d']:+.2f} | {row['ret_20d']:+.2f} |")
 
-    lines += ["", f"**领涨**：{', '.join(f'{x['symbol']}({x['ret']:+.1f}%)' for x in r['leaders'])}"]
-    lines += [f"**掉队**：{', '.join(f'{x['symbol']}({x['ret']:+.1f}%)' for x in r['laggards'])}"]
+    _fmt = lambda x: f"{x['symbol']}({x['ret']:+.1f}%)"  # noqa: E731 – 3.11 兼容：避免 3.12+ 的 f-string 嵌套同引号
+    lines += ["", f"**领涨**：{', '.join(_fmt(x) for x in r['leaders'])}"]
+    lines += [f"**掉队**：{', '.join(_fmt(x) for x in r['laggards'])}"]
     lines += ["", "> ⚠️ 分组手工维护、无法回测。仅供参考，不构成投资建议。"]
     return "\n".join(lines)
 
