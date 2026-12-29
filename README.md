@@ -1463,6 +1463,8 @@ bash scripts/ci.sh        # 本地一条命令：编译 → workflow 测试 → 
 - 两侧调用同一个 `scripts/ci.sh`，口径一致：
   ① `compileall` 全部脚本 ② `quant-workflow/tests`（445 条）③ `quant-history/tests`（31 条）
   ④ 3 份示例报告校验（ant 34/34、nvda 30/30、nvda 观点卡 31/31 → 全部 100/100）
+- **本地 pre-push 钩子**：`git config core.hooksPath scripts/hooks`（一次即可）→ 每次 `git push` 前自动跑
+  `scripts/ci.sh`（约 10 秒），红则阻止推送；临时跳过 `git push --no-verify`（不建议，远端 CI 一样会红）
 - 规矩：新增功能必须带测试、示例报告必须过校验；**CI 红 = 不合入**
 
 ## 自定义

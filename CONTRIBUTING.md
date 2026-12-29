@@ -37,6 +37,7 @@ bash scripts/ci.sh                     # 离线自检：编译 + 两套测试 + 
 
 ```bash
 bash scripts/ci.sh          # 或只跑：cd quant-workflow/tests && python3 test_all.py
+git config core.hooksPath scripts/hooks   # 启用 pre-push 钩子：push 前自动跑 ci.sh，红则阻止
 ```
 
 **测试不过，先搞清楚是环境问题还是代码问题。**

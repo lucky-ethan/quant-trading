@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# pre-push 钩子（2026-12-30，第 4 批）：push 前在本地先跑一遍 CI，红则阻止 push。
+# 启用：git config core.hooksPath scripts/hooks（仓库根目录执行一次）
+# 临时跳过：git push --no-verify（不建议——远端 CI 一样会红）
+set -euo pipefail
+ROOT="$(git rev-parse --show-toplevel)"
+cd "$ROOT"
+
+echo "▶ pre-push：先跑 scripts/ci.sh（约 10 秒；失败即阻止 push）"
+if ! bash scripts/ci.sh; then
+    echo ""
+    echo "❌ 本地 CI 未通过，push 已阻止。修好再推；确认要跳过用：git push --no-verify"
+    exit 1
+fi
+echo "✅ 本地 CI 通过，继续 push"
