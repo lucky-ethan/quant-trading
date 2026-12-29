@@ -972,6 +972,26 @@ try:
 finally:
     _jour.journal_path, _jour.journal_dir = _jp2, _jd2
 
+# CLI：--from-card 不要求 --symbol/--direction/--setup/--horizon（2026-12-30 修复）
+_argv_bak = sys.argv
+_cap = {}
+_oadd = _jour.add
+try:
+    def _cap_add(rec):
+        _cap.update(rec)
+        return {"id": "T1", "symbol": rec.get("symbol", ""), "direction": rec.get("direction", ""),
+                "setup": rec.get("setup", ""), "horizon": rec.get("horizon"),
+                "probability": rec.get("probability"), "position_pct": rec.get("position_pct"),
+                "card_path": ""}
+    _jour.add = _cap_add
+    sys.argv = ["journal.py", "add", "--from-card", str(_tc_path)]
+    _jour.main()
+    check("CLI --from-card 不需要必填参数", _cap.get("symbol") == "NVDA.US"
+          and _cap.get("direction") == "long" and _cap.get("probability") == 0.45)
+finally:
+    _jour.add = _oadd
+    sys.argv = _argv_bak
+
 
 # ── 2026-12-20：新闻审计（news_audit）/ 新闻密度 / narrative 词表 ──
 import news_audit as _na
