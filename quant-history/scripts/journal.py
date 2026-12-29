@@ -35,6 +35,13 @@ TradingAgents 把它做成 trading_memory.md 的「反思」，AlphaChain 做成
     python3 journal.py track                # 每天：现价 / 是否进入区间 / 距止损·目标 / 已过 N 交易日
     python3 journal.py fill <id> --entry 134.5 --shares 10   # 实际入场（之后按入场日起算持有期）
     python3 journal.py cancel <id> --reason "未回踩"         # 放弃（不进统计）
+
+    # 复利规则（2026-12-30 第 2 批）：用记录换仓位
+    python3 journal.py grade                # 按 setup 评级 → 仓位上限（L0/L1=1%、L2=2%、L3=3%、SUSPEND=0%）
+    python3 journal.py kelly --setup thesis # 用实测战绩喂半凯利（n<30 强制先验 45% + 1% 上限）
+    python3 journal.py equity --record 12650 # 手记账户净值（portfolio.py 也会自动写）
+    python3 journal.py equity               # 总收益 / CAGR / 最大回撤 / 当前回撤 / Sharpe / 熔断档位
+    python3 journal.py guard                # 当前回撤 → 熔断乘数（−10%→×0.5、−15%→×0.3、−20%→×0）
 """
 
 from __future__ import annotations
@@ -581,6 +588,358 @@ def report(out_dir: Path | None = None, today: str | None = None) -> tuple[Path,
     return path, text
 
 
+# ---------------------------------------------------------------- 复利规则（2026-12-30 第 2 批）
+#
+# 逻辑闭环：小仓位试错（n<30，先验 45%，上限 1%）→ 真实战绩达标才放大上限
+#   L0（n<10）          上限 1%   试错
+#   L1（10≤n<30）       上限 1%   有雏形，不足以扩仓
+#   L2（n≥30 且 胜率≥50% 且 平均超额>0）          上限 2%
+#   L3（L2 且 n≥60 且 Brier≤0.22 且 近20笔超额>0） 上限 3%
+#   SUSPEND（n≥10 但 胜率<50% 或 平均超额≤0）      上限 0 → 暂停开新仓
+#   额外降档：Brier>0.30（概率无区分度）→ 降回 L1；连续亏损 ≥3 笔 → 降一档
+#
+# 所有阈值都是确定性的、可复算的；`grade.json` 留档每次结果。
+
+GRADE_CAPS = {"L0": 1.0, "L1": 1.0, "L2": 2.0, "L3": 3.0, "SUSPEND": 0.0}
+GRADE_LABELS = {
+    "L0": "L0 试错（n<10）",
+    "L1": "L1 试单（10≤n<30）",
+    "L2": "L2 标准（n≥30，胜率≥50% 且平均超额>0）",
+    "L3": "L3 加强（n≥60，Brier≤0.22，近 20 笔仍为正）",
+    "SUSPEND": "SUSPEND 暂停（胜率<50% 或平均超额≤0）",
+}
+
+
+def _streak(rows: list[dict]) -> int:
+    """末尾连续亏损笔数（按记录顺序）。"""
+    n = 0
+    for r in reversed(rows):
+        if r.get("status") != "reviewed":
+            continue
+        if r.get("ret_pct", 0) <= 0:
+            n += 1
+        else:
+            break
+    return n
+
+
+def _bucket(rows: list[dict]) -> dict:
+    """把一组已对账记录压成评级用的统计量（n / 胜率 / 平均收益 / 平均超额 / Brier / 近20超额 / 连亏）。"""
+    rs = [r for r in rows if r.get("status") == "reviewed"]
+    n = len(rs)
+    wins = sum(1 for r in rs if r.get("ret_pct", 0) > 0)
+    al = [r["alpha_pct"] for r in rs if r.get("alpha_pct") is not None]
+    pr = [r for r in rs if r.get("probability") is not None]
+    recent = rs[-20:]
+    ral = [r["alpha_pct"] for r in recent if r.get("alpha_pct") is not None]
+    return {
+        "n": n,
+        "win_rate": round(wins / n * 100, 1) if n else 0.0,
+        "avg_ret": round(sum(r.get("ret_pct", 0.0) for r in rs) / n, 2) if n else 0.0,
+        "avg_alpha": round(sum(al) / len(al), 2) if al else None,
+        "brier": round(sum((float(r["probability"]) - (1.0 if r.get("ret_pct", 0) > 0 else 0.0)) ** 2
+                           for r in pr) / len(pr), 3) if pr else None,
+        "n_prob": len(pr),
+        "recent20_alpha": round(sum(ral) / len(ral), 2) if ral else None,
+        "streak": _streak(rs),
+    }
+
+
+def evaluate_grade(b: dict) -> dict:
+    """纯函数：统计量 → 等级 / 仓位上限 / 理由。"""
+    n, wr, aa, br, ra = b.get("n", 0), b.get("win_rate", 0.0), b.get("avg_alpha"), b.get("brier"), b.get("recent20_alpha")
+    reasons: list[str] = []
+    hi_ok = (aa is not None and aa > 0)
+    if n >= 30 and wr >= 50 and hi_ok:
+        if n >= 60 and br is not None and br <= 0.22 and ra is not None and ra > 0:
+            level = "L3"
+            reasons.append(f"n={n}≥60、Brier {br}≤0.22、近 20 笔超额 {ra:+.2f}%>0")
+        else:
+            level = "L2"
+            reasons.append(f"n={n}≥30、胜率 {wr}%≥50%、平均超额 {aa:+.2f}%>0")
+            if n < 60:
+                reasons.append(f"n={n}<60，未到 L3")
+            if br is None:
+                reasons.append("无主观胜率记录 → 无法评 Brier，停在 L2")
+            elif br > 0.22:
+                reasons.append(f"Brier {br}>0.22，未到 L3")
+            if ra is not None and ra <= 0:
+                reasons.append(f"近 20 笔超额 {ra:+.2f}%≤0，停在 L2")
+    elif n >= 10 and (wr < 50 or (aa is not None and aa <= 0)):
+        level = "SUSPEND"
+        bits = []
+        if wr < 50:
+            bits.append(f"胜率 {wr}%<50%")
+        if aa is not None and aa <= 0:
+            bits.append(f"平均超额 {aa:+.2f}%≤0")
+        reasons.append("；".join(bits) or "样本≥10 但战绩不达标")
+    elif n >= 10:
+        level = "L1"
+        reasons.append(f"n={n}∈[10,30)，样本不足 n≥30")
+        if aa is None:
+            reasons.append("无基准超额数据（缺 benchmark 收益）")
+    else:
+        level = "L0"
+        reasons.append(f"n={n}<10，仅试错")
+    if level in ("L2", "L3") and br is not None and br > 0.30:
+        level = "L1"
+        reasons.append(f"Brier {br}>0.30（概率无区分度）→ 降回 L1")
+    if b.get("streak", 0) >= 3 and level in ("L2", "L3"):
+        level = "L1" if level == "L2" else "L2"
+        reasons.append(f"连续亏损 {b['streak']} 笔 → 降一档")
+    cap = GRADE_CAPS[level]
+    action = ("暂停开新仓（只观察）" if level == "SUSPEND"
+              else ("可开新仓" if cap >= 1.0 else "不允许"))
+    return {"level": level, "label": GRADE_LABELS[level], "cap_pct": cap, "action": action,
+            "reasons": reasons}
+
+
+def grade(write: bool = True, today: str | None = None) -> dict:
+    """按 setup 的战绩给复利评级（→ journal/grade.json + grade_history.jsonl）。"""
+    rows = _load()
+    today = today or datetime.now(ZoneInfo("Asia/Shanghai")).strftime("%Y-%m-%d")
+    by: dict[str, list[dict]] = {}
+    for r in rows:
+        if r.get("status") == "reviewed":
+            by.setdefault(r.get("setup", "unknown"), []).append(r)
+    setups: dict[str, dict] = {}
+    for k, rs in by.items():
+        b = _bucket(rs)
+        setups[k] = {**b, **evaluate_grade(b)}
+    ob = _bucket(rows)
+    out = {"as_of": today, "setups": setups, "overall": {**ob, **evaluate_grade(ob)}}
+    if write:
+        d = journal_dir()
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "grade.json").write_text(json.dumps(out, ensure_ascii=False, indent=2), encoding="utf-8")
+        with (d / "grade_history.jsonl").open("a", encoding="utf-8") as f:
+            f.write(json.dumps({
+                "date": today,
+                "setups": {k: {kk: v.get(kk) for kk in ("level", "cap_pct", "n", "win_rate",
+                                                         "avg_alpha", "brier", "streak")}
+                           for k, v in setups.items()},
+                "overall": {kk: out["overall"].get(kk) for kk in ("level", "cap_pct", "n", "win_rate",
+                                                                   "avg_alpha", "brier", "streak")},
+            }, ensure_ascii=False) + "\n")
+    return out
+
+
+def format_grade(out: dict) -> str:
+    L = [f"🏅 复利评级 · {out['as_of']}（按实盘已对账记录 → 仓位上限；n<30 不扩仓）"]
+    sts = out.get("setups") or {}
+    if not sts:
+        L.append("  还没有已对账的决策 → 全部按 L0 试错（上限 1%）")
+    for k, v in sts.items():
+        br = f"Brier {v['brier']}" if v.get("brier") is not None else "Brier n/a"
+        L.append(f"  {k:10s} {v['level']:7s} 上限 {v['cap_pct']:.0f}% ｜ n={v['n']} 胜率 {v['win_rate']}% "
+                 f"平均超额 {v['avg_alpha']}% {br} 连亏 {v['streak']} ｜ {'；'.join(v['reasons'])}")
+    ov = out.get("overall") or {}
+    if ov:
+        L.append(f"  {'(总计)':10s} {ov['level']:7s} 上限 {ov['cap_pct']:.0f}% ｜ n={ov['n']} 胜率 {ov['win_rate']}% "
+                 f"平均超额 {ov['avg_alpha']}% ｜ {'；'.join(ov.get('reasons') or [])}")
+    return "\n".join(L)
+
+
+def kelly_from_journal(setup: str = "thesis", equity: float = 100000.0,
+                       price: float | None = None, vix: float | None = None,
+                       gate_mult: float = 1.0, dd_pct: float | None = None,
+                       haircut: bool | None = None) -> dict:
+    """用 journal 的真实战绩喂半凯利（`kelly.suggest`）。
+
+    规则（确定性）：
+      - n < 30：**强制** 先验胜率 45%，且上限 1%（grade L0/L1）——实测胜率不许用来放大仓位
+      - n ≥ 30：用实测胜率（默认仍 haircut 0.85），上限取 grade（L2=2% / L3=3%）
+      - SUSPEND（cap=0）→ blocked，不给仓位
+      - 赔率优先用实测胜家均值 ÷ 负家均值绝对值；没有就取记录里 odds 中位数；再没有 2.0
+      - 回撤熔断：dd_pct（不给则读净值曲线的当前回撤）→ guard.drawdown_mult；乘数为 0 → blocked
+    """
+    import kelly as _kelly
+    from guard import drawdown_mult
+
+    rows = [r for r in _load() if r.get("status") == "reviewed" and r.get("setup", "unknown") == setup]
+    b = _bucket(rows)
+    g = evaluate_grade(b)
+    base = {"setup": setup, "n": b["n"], "bucket": b, "grade": g, "equity": equity}
+    if g["cap_pct"] <= 0:
+        return {**base, "blocked": True, "reason": f"{g['level']}：{g['action']}（{'；'.join(g['reasons'])}）"}
+    wins = [r["ret_pct"] for r in rows if r.get("ret_pct", 0) > 0]
+    losses = [-r["ret_pct"] for r in rows if r.get("ret_pct", 0) < 0]
+    if wins and losses:
+        payoff = round((sum(wins) / len(wins)) / (sum(losses) / len(losses)), 3)
+        psrc = f"实测（{len(wins)} 胜 / {len(losses)} 负）"
+    else:
+        odds = [float(r["odds"]) for r in rows if r.get("odds") not in (None, 0)]
+        if odds:
+            payoff = round(sorted(odds)[len(odds) // 2], 3)
+            psrc = "记录里 odds 中位数"
+        else:
+            payoff = 2.0
+            psrc = "默认 2.0（无数据）"
+    if b["n"] < 30:
+        wr, wsrc, hc = 0.45, "先验 45%（n<30，实测胜率不用于放大仓位）", False
+    else:
+        wr, wsrc = b["win_rate"] / 100.0, f"实测 {b['win_rate']}%（n={b['n']}）"
+        hc = True if haircut is None else haircut
+    if dd_pct is None:
+        try:
+            sm = equity_summary(equity_points())
+            dd_pct = sm.get("current_dd_pct", 0.0) if sm.get("n") else 0.0
+        except Exception:  # noqa: BLE001
+            dd_pct = 0.0
+    gm = drawdown_mult(dd_pct)
+    if gm["size_mult"] <= 0:
+        return {**base, "guard": gm, "blocked": True,
+                "reason": f"回撤 {gm['dd_pct']}% 触发熔断：{gm['action']}"}
+    sug = _kelly.suggest(wr, payoff, equity, price=price, vix=vix, gate_mult=gate_mult,
+                         guard_mult=gm["size_mult"], haircut=hc, max_pct=g["cap_pct"] / 100.0)
+    return {**base, "guard": gm, "blocked": False, "win_rate_used": round(wr, 3),
+            "win_rate_source": wsrc, "payoff": payoff, "payoff_source": psrc,
+            "cap_pct": g["cap_pct"], "kelly": sug}
+
+
+def format_kelly(res: dict) -> str:
+    g = res["grade"]
+    L = [f"🎯 战绩凯利 · setup={res['setup']} ｜ n={res['n']} ｜ 评级 {g['level']}（仓位上限 {g['cap_pct']:.0f}%）"]
+    if res.get("blocked"):
+        L.append(f"  ⛔ 不开仓：{res.get('reason')}")
+        return "\n".join(L)
+    s = res["kelly"]
+    i = s["input"]
+    _hc = "开" if i["win_rate_used"] < i["win_rate_raw"] - 1e-9 else "关"
+    L.append(f"  胜率：{res['win_rate_source']} → 计入 {i['win_rate_used']:.1%}（haircut {_hc}）")
+    L.append(f"  赔率：{res['payoff']}（{res['payoff_source']}）")
+    L.append(f"  乘数链：理论 {s['kelly_full_pct']}% → 半凯利 {s['half_kelly_pct']}% → 波动 ×{s['volatility_factor']}"
+             f" → 闸门 ×{i['gate_mult']} → 熔断 ×{res['guard']['size_mult']} → 上限 {res['cap_pct']:.0f}%")
+    L.append(f"  → 建议仓位 {s['final_pct']}%（≈ {s['final_amount']:,.0f} 美元）｜ {s['position_level']} ｜ 优势：{s['edge_grade']}")
+    if res["n"] < 30:
+        L.append("  ↑ n<30：用先验 45% 与 1% 上限，实测胜率不参与放大——攒样本才有扩仓资格")
+    return "\n".join(L)
+
+
+# ---------------------------------------------------------------- 账户净值（复利的另一半）
+
+def equity_file() -> Path:
+    return journal_dir() / "equity.jsonl"
+
+
+def equity_add(value: float, date_s: str | None = None, note: str = "") -> dict:
+    """手记一条净值（账户总权益：现金 + 持仓市值）。纯文本追加。"""
+    if not value or value <= 0:
+        raise ValueError("净值必须 > 0")
+    d = date_s or datetime.now(ZoneInfo("Asia/Shanghai")).strftime("%Y-%m-%d")
+    rec = {"date": d, "equity": round(float(value), 2), "note": note}
+    jd = journal_dir()
+    jd.mkdir(parents=True, exist_ok=True)
+    with equity_file().open("a", encoding="utf-8") as f:
+        f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+    return rec
+
+
+def equity_points(include_portfolio: bool = True) -> list[dict]:
+    """合并两个来源：quant-portfolio 自动写的 equity_history.jsonl + 手记 equity.jsonl。"""
+    out: list[dict] = []
+    if include_portfolio:
+        try:
+            root = _bs.find_root(SKILL_ROOT)
+            ph = root / "quant-portfolio" / "output" / "equity_history.jsonl"
+        except Exception:  # noqa: BLE001
+            ph = None
+        if ph and ph.exists():
+            for line in ph.read_text(encoding="utf-8").splitlines():
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    d = json.loads(line)
+                except Exception:  # noqa: BLE001
+                    continue
+                if d.get("equity") and d.get("ts"):
+                    out.append({"date": str(d["ts"])[:10], "equity": float(d["equity"]), "source": "portfolio"})
+    f = equity_file()
+    if f.exists():
+        for line in f.read_text(encoding="utf-8").splitlines():
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                d = json.loads(line)
+            except Exception:  # noqa: BLE001
+                continue
+            if d.get("equity") and d.get("date"):
+                out.append({"date": str(d["date"])[:10], "equity": float(d["equity"]),
+                            "source": "manual", "note": d.get("note", "")})
+    return out
+
+
+def equity_summary(points: list[dict]) -> dict:
+    """纯函数：净值点 → 总收益 / CAGR / 最大回撤 / 当前回撤 / 年化波动 / Sharpe / 单日最好最差。"""
+    dedup: dict[str, float] = {}
+    for p in sorted(points, key=lambda x: str(x.get("date", ""))):
+        if p.get("equity"):
+            dedup[str(p["date"])[:10]] = float(p["equity"])
+    dates = sorted(dedup)
+    vals = [dedup[d] for d in dates]
+    if not vals:
+        return {"n": 0}
+    peak, max_dd = vals[0], 0.0
+    for v in vals:
+        peak = max(peak, v)
+        max_dd = max(max_dd, (peak - v) / peak * 100.0)
+    out: dict = {
+        "n": len(vals),
+        "first_date": dates[0], "last_date": dates[-1],
+        "start": round(vals[0], 2), "end": round(vals[-1], 2),
+        "total_return_pct": round((vals[-1] / vals[0] - 1) * 100, 2),
+        "max_dd_pct": round(max_dd, 2),
+        "current_dd_pct": round((max(vals) - vals[-1]) / max(vals) * 100, 2) if max(vals) > 0 else 0.0,
+    }
+    try:
+        d0 = datetime.strptime(dates[0], "%Y-%m-%d")
+        d1 = datetime.strptime(dates[-1], "%Y-%m-%d")
+        days = (d1 - d0).days
+    except Exception:  # noqa: BLE001
+        days = 0
+    out["days"] = days
+    out["cagr_pct"] = (round(((vals[-1] / vals[0]) ** (365.25 / days) - 1) * 100, 2)
+                       if days >= 30 and vals[0] > 0 else None)
+    rets = [(vals[i] / vals[i - 1] - 1) for i in range(1, len(vals)) if vals[i - 1] > 0]
+    if len(rets) >= 2:
+        import statistics as _stt
+        m = sum(rets) / len(rets)
+        sd = _stt.stdev(rets)
+        out["vol_ann_pct"] = round(sd * (252 ** 0.5) * 100, 2)
+        out["sharpe"] = round((m * 252) / (sd * (252 ** 0.5)), 2) if sd > 0 else None
+        out["best_day_pct"] = round(max(rets) * 100, 2)
+        out["worst_day_pct"] = round(min(rets) * 100, 2)
+    else:
+        out["vol_ann_pct"] = None
+        out["sharpe"] = None
+        out["best_day_pct"] = None
+        out["worst_day_pct"] = None
+    return out
+
+
+def format_equity(sm: dict) -> str:
+    if not sm or not sm.get("n"):
+        return ("📈 账户净值：还没有记录。手记：`journal.py equity --record 12650`（或每次跑 "
+                "portfolio.py 会自动写 equity_history.jsonl）")
+    from guard import drawdown_mult
+    L = [f"📈 账户净值 · {sm['n']} 条（{sm['first_date']} → {sm['last_date']}，{sm['days']} 天）",
+         f"  {sm['start']:,.2f} → {sm['end']:,.2f} ｜ 总收益 {sm['total_return_pct']:+.2f}%"
+         + (f" ｜ 年化 CAGR {sm['cagr_pct']:+.2f}%" if sm.get("cagr_pct") is not None else " ｜ CAGR 需 ≥30 天"),
+         f"  最大回撤 −{sm['max_dd_pct']:.2f}% ｜ 当前回撤 −{sm['current_dd_pct']:.2f}%"
+         + (f" ｜ 年化波动 {sm['vol_ann_pct']}% ｜ Sharpe {sm['sharpe']}" if sm.get("vol_ann_pct") is not None else ""),
+         f"  单日最好 {sm.get('best_day_pct')}% / 最差 {sm.get('worst_day_pct')}%"
+         if sm.get("best_day_pct") is not None else "  单日样本不足（需 ≥3 条记录）"]
+    g = drawdown_mult(sm.get("current_dd_pct", 0.0))
+    L.append("  " + format_guard_line(g))
+    return "\n".join(L)
+
+
+def format_guard_line(g: dict) -> str:
+    return (f"🧯 熔断：回撤 {g['dd_pct']}% ｜ {g['level']} ｜ 仓位乘数 ×{g['size_mult']} ｜ {g['action']}")
+
+
 def main():
     ap = argparse.ArgumentParser(description="决策日志 + 事后对账")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -627,6 +986,28 @@ def main():
     tp = sub.add_parser("track", help="持有期跟踪（每天跑：距止损/目标/是否进入区间）")
     tp.add_argument("--prices", default=None, help="调试用：SYM=price,SYM2=price（不走行情）")
     tp.add_argument("--json", action="store_true")
+
+    gp = sub.add_parser("grade", help="复利评级：按 setup 战绩给仓位上限（1/2/3%/暂停）")
+    gp.add_argument("--no-write", action="store_true", help="不写 journal/grade.json")
+    gp.add_argument("--json", action="store_true")
+    kp = sub.add_parser("kelly", help="用实盘战绩喂半凯利（n<30 强制先验 45% + 1% 上限）")
+    kp.add_argument("--setup", default="thesis")
+    kp.add_argument("--equity", type=float, default=100000.0)
+    kp.add_argument("--price", type=float, default=None)
+    kp.add_argument("--vix", type=float, default=None)
+    kp.add_argument("--gate", type=float, default=1.0)
+    kp.add_argument("--dd", type=float, default=None, help="组合回撤%%（正数；不给则读净值曲线）")
+    kp.add_argument("--no-haircut", action="store_true")
+    kp.add_argument("--json", action="store_true")
+    ep = sub.add_parser("equity", help="账户净值：CAGR / 最大回撤 / 当前回撤 / Sharpe / 熔断档位")
+    ep.add_argument("--record", type=float, default=None, help="手记一条净值（如 --record 12650）")
+    ep.add_argument("--date", dest="date", default=None)
+    ep.add_argument("--note", default="")
+    ep.add_argument("--no-portfolio", action="store_true", help="不读 quant-portfolio 的历史净值")
+    ep.add_argument("--json", action="store_true")
+    gd = sub.add_parser("guard", help="回撤熔断乘数（按当前净值回撤或 --dd）")
+    gd.add_argument("--dd", type=float, default=None)
+    gd.add_argument("--json", action="store_true")
 
     args = ap.parse_args()
 
@@ -732,6 +1113,46 @@ def main():
             print(json.dumps(items, ensure_ascii=False, indent=2))
         else:
             print(format_track(items))
+    elif args.cmd == "grade":
+        out = grade(write=not args.no_write)
+        if args.json:
+            print(json.dumps(out, ensure_ascii=False, indent=2))
+        else:
+            print(format_grade(out))
+    elif args.cmd == "kelly":
+        res = kelly_from_journal(setup=args.setup, equity=args.equity, price=args.price,
+                                 vix=args.vix, gate_mult=args.gate, dd_pct=args.dd,
+                                 haircut=False if args.no_haircut else None)
+        if args.json:
+            print(json.dumps(res, ensure_ascii=False, indent=2))
+        else:
+            print(format_kelly(res))
+    elif args.cmd == "equity":
+        if args.record is not None:
+            try:
+                rec = equity_add(args.record, date_s=args.date, note=args.note)
+            except ValueError as e:
+                print(f"❌ {e}", file=sys.stderr)
+                return 2
+            print(f"✅ 已记录净值 {rec['date']}：{rec['equity']:,.2f}" + (f"（{rec['note']}）" if rec["note"] else ""))
+        pts = equity_points(include_portfolio=not args.no_portfolio)
+        sm = equity_summary(pts)
+        if args.json:
+            print(json.dumps(sm, ensure_ascii=False, indent=2))
+        else:
+            print(format_equity(sm))
+    elif args.cmd == "guard":
+        from guard import drawdown_mult
+        if args.dd is not None:
+            dd = args.dd
+        else:
+            sm = equity_summary(equity_points())
+            dd = sm.get("current_dd_pct", 0.0) if sm.get("n") else 0.0
+        g = drawdown_mult(dd)
+        if args.json:
+            print(json.dumps(g, ensure_ascii=False, indent=2))
+        else:
+            print(format_guard_line(g))
 
 
 if __name__ == "__main__":

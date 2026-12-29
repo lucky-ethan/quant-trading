@@ -309,6 +309,10 @@ python3 ../../quant-history/scripts/journal.py cancel <id> --reason "未回踩"
 # 4) 到期对账 + 归因（胜率 / 平均收益 / 超额 / Brier 概率校准）
 python3 ../../quant-history/scripts/journal.py review
 python3 ../../quant-history/scripts/journal.py stats
+# 5) 复利（第 2 批）：评级 → 上限；用战绩喂凯利；净值与熔断
+python3 ../../quant-history/scripts/journal.py grade
+python3 ../../quant-history/scripts/journal.py kelly --setup thesis
+python3 ../../quant-history/scripts/journal.py equity --record <账户净值>   # 或看：journal.py equity / guard
 ```
 
 硬规则：

@@ -47,6 +47,9 @@
 | −15% | 总仓位降到 30%，全面复盘 |
 | −20% | 清仓，重新回测，确认不是策略逻辑崩了 |
 
+> 2026-12-30 已代码化：`quant-portfolio/scripts/guard.py`（`drawdown_mult`）与 `journal.py guard`；
+> `kelly.suggest(..., guard_mult=...)` 的熔断乘数作用在「单标的上限（grade cap）」**之后**。
+
 ---
 
 ## 5. 战法层面的停用规则

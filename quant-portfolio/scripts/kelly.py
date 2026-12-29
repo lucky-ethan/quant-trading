@@ -140,13 +140,15 @@ def volatility_factor(vix: float | None) -> float:
 def suggest(win_rate: float, payoff: float, equity: float,
             price: float | None = None, discount: float = 0.5,
             vix: float | None = None, gate_mult: float = 1.0,
-            haircut: bool = True, max_pct: float = 0.2) -> dict:
+            haircut: bool = True, max_pct: float = 0.2,
+            guard_mult: float = 1.0) -> dict:
     """给出建议仓位。
 
     equity:     账户总资产（现金+持仓市值，含融资时为净值）
     price:      股价（用于换算股数）
     gate_mult:  宏观/情绪闸门乘数（来自 gates.py）
     max_pct:    单标的上限（默认 20%；0.2–0.35 为合理区间）
+    guard_mult: 回撤熔断乘数（来自 guard.drawdown_mult；默认 1.0）
     返回：理论凯利、半凯利、含波动率与闸门后的最终比例、金额、股数、
           edge_grade（优势强度，看理论 f*）、position_level（执行仓位级别）
     """
@@ -154,9 +156,13 @@ def suggest(win_rate: float, payoff: float, equity: float,
     f_star = kelly_fraction(p_used, payoff)
     f_half = f_star * discount
     vf = volatility_factor(vix)
-    f_raw = f_half * vf * gate_mult
-    capped = bool(f_raw > 0 and f_raw >= max_pct - 1e-12)
-    f_final = max(0.0, min(f_raw, max_pct))
+    gm = max(0.0, float(guard_mult))
+    # 顺序：理论 → 半凯利 → 波动 → 闸门 → 单标的上限（grade cap）→ 回撤熔断（统降）
+    # 熔断必须在上限之后：否则 L2 上限 2% 时，×0.5 仍被 2% 顶住，熔断形同虚设
+    f_pre = f_half * vf * gate_mult
+    capped = bool(f_pre > 0 and f_pre >= max_pct - 1e-12)
+    f_capped = max(0.0, min(f_pre, max_pct))
+    f_final = f_capped * gm
 
     out = {
         "input": {
@@ -167,6 +173,7 @@ def suggest(win_rate: float, payoff: float, equity: float,
             "discount": discount,
             "vix": vix,
             "gate_mult": gate_mult,
+            "guard_mult": gm,
             "max_pct": max_pct,
         },
         "kelly_full_pct": round(f_star * 100, 2),
@@ -255,6 +262,10 @@ def main():
     ap.add_argument("--discount", type=float, default=0.5, help="折扣，默认半凯利")
     ap.add_argument("--vix", type=float)
     ap.add_argument("--gate", type=float, default=1.0, help="闸门乘数")
+    ap.add_argument("--guard-mult", type=float, default=None, dest="guard_mult",
+                    help="回撤熔断乘数（不给则按 --dd 自动算）")
+    ap.add_argument("--dd", type=float, default=None,
+                    help="组合当前回撤%%（正数，12=−12%%）→ 自动换算 guard_mult")
     ap.add_argument("--from-backtest", dest="bt_symbol", help="从回测推胜率")
     ap.add_argument("--years", type=int, default=4)
     ap.add_argument("--current-shares", type=float, help="当前持股数，用于对比")
@@ -275,9 +286,13 @@ def main():
     else:
         ap.error("需要 --win-rate 与 --payoff，或 --from-backtest")
 
+    gm = args.guard_mult if args.guard_mult is not None else 1.0
+    if args.dd is not None:
+        from guard import drawdown_mult
+        gm = drawdown_mult(args.dd)["size_mult"]
     s = suggest(wr, po, args.equity, price=args.price, discount=args.discount,
                 vix=args.vix, gate_mult=args.gate, haircut=not args.no_haircut,
-                max_pct=args.max_pct)
+                max_pct=args.max_pct, guard_mult=gm)
 
     if args.current_shares and args.price:
         s["vs_current"] = compare_with_current(s, args.current_shares,
@@ -294,6 +309,8 @@ def main():
     print(f"{int((1-i['discount'])*10)/10:.0%} 折扣后     {s['half_kelly_pct']:>6.2f}%")
     print(f"波动率系数     {s['volatility_factor']:>6.2f}  (VIX={i['vix']})")
     print(f"闸门乘数       {i['gate_mult']:>6.2f}")
+    if i.get("guard_mult", 1.0) != 1.0:
+        print(f"回撤熔断乘数   {i['guard_mult']:>6.2f}")
     print(f"→ 建议仓位     {s['final_pct']:>6.2f}%　≈ {s['final_amount']:,.0f} 美元")
     if "suggested_shares" in s:
         print(f"→ 建议股数     {s['suggested_shares']} 股 @ {args.price}")

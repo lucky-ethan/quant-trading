@@ -1407,5 +1407,159 @@ finally:
      _fh.insider_sentiment, _fh.earnings) = _fh_orig
     _exp.yfe.estimate = _yfe_orig
 
+# ═══════════════════════════════════════════════════════════════════════
+# 第 2 批「可复利规则」：guard / grade / kelly_from_journal / equity（2026-12-30）
+# ═══════════════════════════════════════════════════════════════════════
+import guard as _guard
+
+# 1) 回撤熔断映射
+check("guard: <5% 正常 ×1.0", _guard.drawdown_mult(4)["size_mult"] == 1.0 and _guard.drawdown_mult(4)["level"] == "NORMAL")
+check("guard: 5–10% 警戒但不减仓", _guard.drawdown_mult(7)["size_mult"] == 1.0 and _guard.drawdown_mult(7)["level"] == "WARN")
+check("guard: 10–15% → ×0.5", _guard.drawdown_mult(12)["size_mult"] == 0.5 and _guard.drawdown_mult(12)["level"] == "CUT50")
+check("guard: 15–20% → ×0.3", _guard.drawdown_mult(17)["size_mult"] == 0.3)
+check("guard: ≥20% → 清零", _guard.drawdown_mult(20)["size_mult"] == 0.0 and _guard.drawdown_mult(25)["size_mult"] == 0.0)
+check("guard: None/0 → 正常", _guard.drawdown_mult(None)["size_mult"] == 1.0 and _guard.drawdown_mult(None)["dd_pct"] == 0.0)
+
+# 2) kelly.suggest 接入 guard_mult
+_k_base = kelly.suggest(0.55, 2.0, 100000, haircut=False, max_pct=1.0)
+_k_half = kelly.suggest(0.55, 2.0, 100000, haircut=False, max_pct=1.0, guard_mult=0.5)
+check("kelly: guard_mult=0.5 仓位减半", abs(_k_half["final_pct"] - _k_base["final_pct"] / 2) < 0.02)
+check("kelly: input 记录 guard_mult", _k_half["input"]["guard_mult"] == 0.5 and _k_base["input"]["guard_mult"] == 1.0)
+_k_zero = kelly.suggest(0.55, 2.0, 100000, haircut=False, max_pct=1.0, guard_mult=0.0)
+check("kelly: guard_mult=0 → 仓位 0", _k_zero["final_pct"] == 0.0)
+
+# 3) 复利评级 grade（合成记录：交替胜负、最后一笔为胜，避免连亏触发降档）
+def _jrows(n, wr, alpha_win, alpha_loss=None, p_win=0.75, p_loss=0.25, tail_losses=0):
+    rows = []
+    for i in range(n):
+        win = int((i + 1) * wr) > int(i * wr)      # 均匀分布胜负，末笔为胜（除非 tail_losses）
+        if i >= n - tail_losses:
+            win = False
+        rows.append({"status": "reviewed", "setup": "thesis",
+                     "ret_pct": 8.0 if win else -4.0,
+                     "alpha_pct": alpha_win if win else (alpha_win - 2.0 if alpha_loss is None else alpha_loss),
+                     "probability": p_win if win else p_loss})
+    return rows
+
+_g5 = _jour.evaluate_grade(_jour._bucket(_jrows(5, 0.6, 1.0)))
+check("grade: n<10 → L0 上限 1%", _g5["level"] == "L0" and _g5["cap_pct"] == 1.0)
+_g20 = _jour.evaluate_grade(_jour._bucket(_jrows(20, 0.6, 1.0)))
+check("grade: 10≤n<30 → L1 上限 1%", _g20["level"] == "L1" and _g20["cap_pct"] == 1.0)
+_g40 = _jour.evaluate_grade(_jour._bucket(_jrows(40, 0.6, 1.0)))
+check("grade: n≥30 胜率≥50% 超额>0 → L2 上限 2%",
+      _g40["level"] == "L2" and _g40["cap_pct"] == 2.0, str(_g40))
+_g70 = _jour.evaluate_grade(_jour._bucket(_jrows(70, 0.6, 1.0)))
+check("grade: n≥60 且 Brier≤0.22 且近20笔正 → L3 上限 3%",
+      _g70["level"] == "L3" and _g70["cap_pct"] == 3.0, str(_g70))
+_g_bad = _jour.evaluate_grade(_jour._bucket(_jrows(15, 0.4, 1.0)))
+check("grade: n≥10 胜率<50% → SUSPEND 上限 0", _g_bad["level"] == "SUSPEND" and _g_bad["cap_pct"] == 0.0)
+_g_neg = _jour.evaluate_grade(_jour._bucket(_jrows(40, 0.6, -0.5, alpha_loss=-1.5)))
+check("grade: 平均超额≤0 → SUSPEND", _g_neg["level"] == "SUSPEND")
+_g_br = _jour.evaluate_grade(_jour._bucket(_jrows(40, 0.6, 1.0, p_win=0.2, p_loss=0.95)))
+check("grade: Brier>0.30 → 降回 L1", _g_br["level"] == "L1", str(_g_br))
+_g_stk = _jour.evaluate_grade(_jour._bucket(_jrows(40, 0.7, 1.0, tail_losses=3)))
+check("grade: 连亏 ≥3 笔 → 降一档", _g_stk["level"] == "L1" and _g_stk["cap_pct"] == 1.0
+      and _g_stk["reasons"][0].startswith("n=40") and "连续亏损" in "；".join(_g_stk["reasons"]),
+      str(_g_stk["reasons"]))
+
+# grade() 写 grade.json + grade_history.jsonl
+_td4 = Path(_tempfile.mkdtemp())
+_jp4, _jd4 = _jour.journal_path, _jour.journal_dir
+_jour.journal_path = lambda: _td4 / "decisions.jsonl"
+_jour.journal_dir = lambda: _td4
+try:
+    _jour._save(_jrows(40, 0.6, 1.0))
+    _gr = _jour.grade(today="2026-12-30")
+    check("grade: 输出含 setups/overall", _gr["setups"]["thesis"]["level"] == "L2"
+          and _gr["overall"]["cap_pct"] == 2.0)
+    check("grade: 写 grade.json", (_td4 / "grade.json").exists())
+    check("grade: 追加 grade_history.jsonl", (_td4 / "grade_history.jsonl").exists()
+          and "thesis" in (_td4 / "grade_history.jsonl").read_text(encoding="utf-8"))
+    check("grade: 文案含评级与上限", "L2" in _jour.format_grade(_gr) and "上限 2%" in _jour.format_grade(_gr))
+
+    # 4) kelly_from_journal
+    _kr0 = _jour.kelly_from_journal("thesis", equity=100000, dd_pct=0)
+    check("kelly_from_journal: n≥30 用实测胜率（haircut 后）",
+          _kr0["blocked"] is False and abs(_kr0["kelly"]["input"]["win_rate_raw"] - 0.6) < 0.01
+          and abs(_kr0["kelly"]["input"]["win_rate_used"] - 0.51) < 0.01)
+    check("kelly_from_journal: 上限取 grade（L2=2%）",
+          _kr0["cap_pct"] == 2.0 and _kr0["kelly"]["input"]["max_pct"] == 0.02
+          and _kr0["kelly"]["final_pct"] <= 2.0 + 1e-6)
+    check("kelly_from_journal: 赔率来自实测（赢+8 / 输−4 = 2.0）",
+          abs(_kr0["payoff"] - 2.0) < 0.01 and "实测" in _kr0["payoff_source"])
+    _kr_dd = _jour.kelly_from_journal("thesis", equity=100000, dd_pct=12)
+    check("kelly_from_journal: 回撤 12% → 熔断 ×0.5 生效",
+          _kr_dd["guard"]["size_mult"] == 0.5
+          and abs(_kr_dd["kelly"]["final_pct"] - _kr0["kelly"]["final_pct"] * 0.5) < 0.02)
+    _kr_flat = _jour.kelly_from_journal("thesis", equity=100000, dd_pct=25)
+    check("kelly_from_journal: 回撤 25% → 熔断清零 blocked",
+          _kr_flat["blocked"] is True and "熔断" in _kr_flat["reason"])
+finally:
+    _jour.journal_path, _jour.journal_dir = _jp4, _jd4
+
+# n<30：强制先验 45% + 1% 上限；SUSPEND：blocked
+_td5 = Path(_tempfile.mkdtemp())
+_jp5, _jd5 = _jour.journal_path, _jour.journal_dir
+_jour.journal_path = lambda: _td5 / "decisions.jsonl"
+_jour.journal_dir = lambda: _td5
+try:
+    _jour._save(_jrows(20, 0.8, 1.0))
+    _k20 = _jour.kelly_from_journal("thesis", equity=100000, dd_pct=0)
+    check("kelly_from_journal: n<30 强制先验 45%（不用实测 80%）",
+          abs(_k20["win_rate_used"] - 0.45) < 1e-6 and _k20["cap_pct"] == 1.0
+          and _k20["kelly"]["final_pct"] <= 1.0 + 1e-6 and "先验" in _k20["win_rate_source"])
+    check("kelly_from_journal: n<30 文案提示攒样本", "攒样本" in _jour.format_kelly(_k20))
+    _jour._save(_jrows(15, 0.4, 1.0))
+    _kbad = _jour.kelly_from_journal("thesis", equity=100000, dd_pct=0)
+    check("kelly_from_journal: SUSPEND → blocked 不给仓位",
+          _kbad["blocked"] is True and "SUSPEND" in _kbad["reason"])
+    check("kelly_from_journal: blocked 文案", "不开仓" in _jour.format_kelly(_kbad))
+finally:
+    _jour.journal_path, _jour.journal_dir = _jp5, _jd5
+
+# 5) 账户净值 equity
+_sm = _jour.equity_summary([
+    {"date": "2026-01-01", "equity": 100}, {"date": "2026-01-02", "equity": 110},
+    {"date": "2026-01-03", "equity": 99}, {"date": "2026-01-04", "equity": 108},
+])
+check("equity: 总收益 +8%", _sm["n"] == 4 and abs(_sm["total_return_pct"] - 8.0) < 0.01)
+check("equity: 最大回撤 10%", abs(_sm["max_dd_pct"] - 10.0) < 0.01, str(_sm["max_dd_pct"]))
+check("equity: 当前回撤 1.82%", abs(_sm["current_dd_pct"] - 1.82) < 0.02)
+check("equity: 区间 <30 天不报 CAGR", _sm["cagr_pct"] is None and _sm["days"] == 3)
+check("equity: 单日最好 +10% / 最差 −10%",
+      abs(_sm["best_day_pct"] - 10.0) < 0.01 and abs(_sm["worst_day_pct"] + 10.0) < 0.01)
+check("equity: 同日多条取最后一条",
+      _jour.equity_summary([{"date": "2026-01-01", "equity": 100},
+                            {"date": "2026-01-01", "equity": 105}])["end"] == 105)
+check("equity: 空输入 n=0", _jour.equity_summary([])["n"] == 0)
+_sm2 = _jour.equity_summary([{"date": "2026-01-01", "equity": 100},
+                             {"date": "2027-01-01", "equity": 121}])
+check("equity: ≥30 天算 CAGR（100→121 一年 ≈ 21%）",
+      _sm2["cagr_pct"] is not None and abs(_sm2["cagr_pct"] - 20.9) < 0.5, str(_sm2.get("cagr_pct")))
+_etxt = _jour.format_equity(_sm)
+check("equity 文本含收益/回撤/熔断", all(x in _etxt for x in ("总收益", "最大回撤", "熔断", "当前回撤")))
+check("equity 无数据文案给手记命令", "--record" in _jour.format_equity({"n": 0}))
+
+_td6 = Path(_tempfile.mkdtemp())
+_jp6, _jd6 = _jour.journal_path, _jour.journal_dir
+_jour.journal_path = lambda: _td6 / "decisions.jsonl"
+_jour.journal_dir = lambda: _td6
+try:
+    _jour.equity_add(10000, date_s="2026-12-01", note="初始")
+    _jour.equity_add(10500, date_s="2026-12-02")
+    _pt = _jour.equity_points(include_portfolio=False)
+    check("equity_add/equity_points: 手记读写", len(_pt) == 2 and _pt[1]["equity"] == 10500
+          and _pt[0]["note"] == "初始")
+    _bad_eq = False
+    try:
+        _jour.equity_add(0)
+    except ValueError:
+        _bad_eq = True
+    check("equity_add: 非正数被拒", _bad_eq)
+    _ks = _jour.kelly_from_journal("thesis", equity=100000)   # dd_pct=None → 读净值（当前回撤 0）
+    check("kelly_from_journal: 不给 dd 时读净值曲线", _ks.get("guard", {}).get("size_mult") == 1.0)
+finally:
+    _jour.journal_path, _jour.journal_dir = _jp6, _jd6
+
 print(f"\n结果：{PASS} 通过 / {FAIL} 失败")
 sys.exit(1 if FAIL else 0)

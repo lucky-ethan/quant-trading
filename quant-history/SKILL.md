@@ -240,7 +240,18 @@ python3 scripts/journal.py list --open     # 未对账
 python3 scripts/journal.py review          # 到期自动对账：收益/相对 SPY 超额/止损·目标·时间 归因
 python3 scripts/journal.py stats           # 按 setup 汇总胜率/平均收益/超额 + Brier（主观胜率校准）
 python3 scripts/journal.py report          # 归因报告（总览/setup/退出原因/概率校准/最差最好/样本提示）→ journal/reports/
+
+# 复利规则（2026-12-30 第 2 批）：仓位上限由记录决定
+python3 scripts/journal.py grade           # 按 setup 评级 → 上限：L0/L1=1% / L2=2% / L3=3% / SUSPEND=0（写 grade.json）
+python3 scripts/journal.py kelly --setup thesis   # 实测胜率喂半凯利；n<30 强制先验 45% + 1% 上限；带熔断乘数
+python3 scripts/journal.py equity --record 12650  # 手记净值（总权益）
+python3 scripts/journal.py equity          # 总收益 / CAGR / 最大回撤 / 当前回撤 / Sharpe / 熔断档位
+python3 scripts/journal.py guard           # 当前回撤 → 熔断乘数（−10%→×0.5、−15%→×0.3、−20%→×0）
 ```
+
+**复利评级规则（确定性）**：n<10 → L0（1%）｜10≤n<30 → L1（1%）｜n≥30 且胜率≥50% 且平均超额>0 → L2（2%）｜
+L2 且 n≥60 且 Brier≤0.22 且近 20 笔超额>0 → L3（3%）｜n≥10 但胜率<50% 或 超额≤0 → SUSPEND（0%）；
+另外 Brier>0.30 降回 L1，连亏 ≥3 笔降一档。`grade.json` / `grade_history.jsonl` 留档每次结果。
 
 记录字段除既有字段外还存：`consensus`（分歧点）/ `catalyst`（催化剂）/ `probability`（主观胜率，0–1）/
 `odds` / `position_pct`（仓位%）/ `confidence`（⚠️ 初步）/ `card_path`（卡片副本路径）。

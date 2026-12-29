@@ -51,8 +51,28 @@ python3 quant-history/scripts/journal.py cancel J20261230-000534 --reason "未�
 python3 quant-history/scripts/journal.py review && python3 quant-history/scripts/journal.py report
 ```
 
-## 复利节奏（第 2 批上线前，先按这条保守规则）
+## 复利节奏（第 2 批已上线）：用记录换仓位
 
-- 现在：**只有观点仓 ≤1%**；n<30 之前 **不扩仓**（样本门槛）
-- 计划：`journal.py grade` 按 setup 出晋级建议（n≥30 且平均超额>0 且 Brier≤0.22 → 上限 2%；n<10 永远 1%）
+**仓位上限不是拍的，是 `journal.py grade` 按实盘已对账记录算出来的：**
+
+| 等级 | 条件 | 仓位上限 |
+|---|---|---|
+| **L0 试错** | n < 10 | 1% |
+| **L1 试单** | 10 ≤ n < 30 | 1% |
+| **L2 标准** | n ≥ 30 且 胜率 ≥ 50% 且 平均超额 > 0 | 2% |
+| **L3 加强** | L2 外加 n ≥ 60、Brier ≤ 0.22、近 20 笔平均超额 > 0 | 3% |
+| **SUSPEND** | n ≥ 10 但 胜率 < 50% 或 平均超额 ≤ 0 | **0（暂停开新仓）** |
+
+额外降档：Brier > 0.30（概率无区分度）→ 降回 L1；连续亏损 ≥ 3 笔 → 降一档。
+
+```bash
+python3 quant-history/scripts/journal.py grade            # 评级 → journal/grade.json（+ grade_history.jsonl）
+python3 quant-history/scripts/journal.py kelly --setup thesis   # 用实测战绩喂半凯利（自动带上 grade 上限 + 熔断）
+python3 quant-history/scripts/journal.py equity --record 12650  # 手记净值（portfolio.py 也会自动写）
+python3 quant-history/scripts/journal.py equity                 # 总收益 / CAGR / 最大回撤 / 当前回撤 / Sharpe
+python3 quant-history/scripts/journal.py guard                  # 当前回撤 → 熔断乘数
+```
+
+- **n < 30 时 `kelly` 强制先验 45% + 1% 上限**：实测胜率不许用来放大仓位（样本不够，只是运气）
+- **回撤熔断真正拦截**：`guard.drawdown_mult` 把 `risk-and-sizing.md §4` 变成乘数——回撤 10%→×0.5、15%→×0.3、20%→×0（blocked）；熔断乘数作用在 grade 上限**之后**
 - 复利的钱是"用记录换来的仓位"，不是"加杠杆"

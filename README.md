@@ -356,6 +356,31 @@ python3 quant-history/scripts/journal.py report                                 
 - **每天照着做**：[`operating-manual.md`](quant-workflow/references/operating-manual.md)（时间轴 / 3 张表 / 一票否决 / fill·cancel·track）
 - **今天能用哪把锤子**：[`playbook.md`](quant-workflow/references/playbook.md)（允许 / 禁用 / 0 仓观察）
 
+### 复利规则：用记录换仓位（2026-12-30 第 2 批）
+
+之前 `journal` 只记数，`kelly` 用回测胜率（基本被否），回撤熔断只写在文档里。现在接成闭环：
+
+```bash
+python3 quant-history/scripts/journal.py grade                  # 评级 → 仓位上限（写 journal/grade.json）
+python3 quant-history/scripts/journal.py kelly --setup thesis   # 实测战绩喂半凯利（n<30 强制先验 45% + 1% 上限）
+python3 quant-history/scripts/journal.py equity --record 12650  # 手记净值（portfolio.py 也会自动写）
+python3 quant-history/scripts/journal.py equity                 # 总收益 / CAGR / 最大回撤 / 当前回撤 / Sharpe
+python3 quant-history/scripts/journal.py guard                  # 当前回撤 → 熔断乘数（×0.5 / ×0.3 / ×0）
+```
+
+| 复利等级 | 条件（已对账记录） | 仓位上限 |
+|---|---|---|
+| L0 试错 | n < 10 | 1% |
+| L1 试单 | 10 ≤ n < 30 | 1% |
+| **L2 标准** | n ≥ 30 且 胜率 ≥ 50% 且 平均超额 > 0 | **2%** |
+| **L3 加强** | L2 且 n ≥ 60、Brier ≤ 0.22、近 20 笔超额 > 0 | **3%** |
+| SUSPEND | n ≥ 10 但 胜率 < 50% 或 平均超额 ≤ 0 | **0（暂停）** |
+
+- 降档：Brier > 0.30 → 回 L1；连亏 ≥ 3 笔 → 降一档
+- **熔断真正拦截**：回撤 10–15% → ×0.5、15–20% → ×0.3、≥20% → ×0（`blocked`）；乘数作用在 grade 上限之后
+- 代码：`quant-portfolio/scripts/guard.py`、`kelly.suggest(guard_mult=...)`、`quant-history/scripts/journal.py`（`grade / kelly / equity / guard`）
+- **没到 n≥30 之前，一切扩仓都是自欺**：`kelly` 在 n<30 时无视实测胜率、强制 45% 先验 + 1% 上限
+
 ### 四个无 key 补充数据源（2026-12-29 新增）
 
 补上「无 OPRA」「没有宏观序列」「没有申报原文」「看不到市场预期修正」四个长期缺口，全部免费、不需要 API key：

@@ -159,6 +159,8 @@ python3 -c "import events;print(events.effective_weight('2026-12-11T21:00:00Z'))
 python3 scripts/validate_report.py report.md                       # 完整报告（32+ 项）
 python3 scripts/validate_report.py card.md --profile thesis        # 观点卡（2026-12-29：给实质意见时先出这张）
 python3 ../quant-history/scripts/journal.py add --from-card card.md  # 观点卡落库（JSONL + cards/ 副本）
+python3 ../quant-history/scripts/journal.py grade                    # 复利评级 → 仓位上限（L0/L1=1% L2=2% L3=3% SUSPEND=0）
+python3 ../quant-history/scripts/journal.py kelly --setup thesis     # 实测战绩喂半凯利（n<30 先验 45% + 1% 上限 + 熔断）
 ```
 
 **给「实质意见」时第一屏用观点卡**（`references/thesis-card.md`）：一句话观点 → 分歧点（共识 vs 我的不同）→
