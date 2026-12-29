@@ -212,6 +212,7 @@ if pcr < 0.5:
 | 期权 PCR、行权价列表 | ✅ 可用（默认不取，`--options` 开启） |
 | 期权 IV / OI / MaxPain / Wall | ❌ 需 OPRA 权限，模块已预留 `_has_opra()` → **替代**：`yf_options.py`（yfinance，延迟 15 分钟） |
 | 期权链结构估算（ATM IV / OI 墙 / MaxPain / GEX） | ✅ `yf_options.py`（Yahoo，非官方、非实盘报价） |
+| 预期修正（EPS 一致预期趋势 / 目标价 / 评级变动） | ✅ `yf_estimates.py`（Yahoo 非官方） |
 | 宏观（VIX 历史 / 国债收益率曲线） | ✅ `macro_client.py`（CBOE / 财政部 CSV，无 key） |
 | SEC EDGAR（8-K 日历 / 财报 XBRL 原值） | ✅ `sec_client.py`（免费，无 key） |
 | K 线指定日期范围 | ❌ 报 `301607`，改用 `--count` |
@@ -343,6 +344,7 @@ python3 quant-workflow/scripts/validate_report.py card.md --profile thesis      
 python3 quant-history/scripts/journal.py add --from-card card.md                   # 落库（纯文本）
 python3 quant-history/scripts/journal.py review                                    # 到期拉真实行情对账
 python3 quant-history/scripts/journal.py stats                                     # 胜率 / 平均 / 超额 / Brier
+python3 quant-history/scripts/journal.py report                                    # 归因报告 → journal/reports/attribution-YYYYMMDD.md
 ```
 
 - **不需要数据库**：记录追加到 `~/work/AI量化/历史借鉴/journal/decisions.jsonl`，观点卡原文副本存 `journal/cards/<id>_<SYMBOL>.md`；能 grep、能 git、能手改
@@ -350,20 +352,22 @@ python3 quant-history/scripts/journal.py stats                                  
 - 规则：单票观点 **≤1% 仓位**；要 >1% 必须走 ✅ 统计证据或完整报告 32 项校验
 - 规范：[`quant-workflow/references/thesis-card.md`](quant-workflow/references/thesis-card.md) ｜ 示例：[`examples/nvda-thesis-20261229.md`](examples/nvda-thesis-20261229.md)（校验 100/100）
 
-### 三个无 key 补充数据源（2026-12-29 新增）
+### 四个无 key 补充数据源（2026-12-29 新增）
 
-补上「无 OPRA」「没有宏观序列」「没有申报原文」三个长期缺口，全部免费、不需要 API key：
+补上「无 OPRA」「没有宏观序列」「没有申报原文」「看不到市场预期修正」四个长期缺口，全部免费、不需要 API key：
 
 | 脚本 | 来源 | 输出 | 边界 |
 |---|---|---|---|
 | `quant-core/scripts/yf_options.py` | yfinance（Yahoo Finance） | ATM IV / IV skew / Put-Call OI / OI 墙 / Max Pain / 净 GEX 估算 / Gamma 翻转价 | 延迟 ~15 分钟、非官方接口（可能 429）；IV 对低流动性合约不可靠；GEX 按「做市商 long call / short put」假设估算，非交易所公布值 |
 | `quant-core/scripts/macro_client.py` | CBOE VIX CSV + 美国财政部收益率 CSV | VIX 最新/20 日均/一年分位；1M–30Y 全曲线 + 10y−2y / 10y−3m 利差 | 只有 VIX 与国债收益率；不含 CPI/非农（用金十 `list_calendar`） |
 | `quant-core/scripts/sec_client.py` | SEC EDGAR（submissions / companyfacts） | 近 N 天 8-K（item 编号+含义+原文 URL）；营收/净利/EPS/经营利润/毛利/资产/现金 的 as-filed 时序 | 仅 SEC 注册主体；`recent` 约最近 1000 条申报；XBRL 不做归一化；需 `SEC_USER_AGENT` |
+| `quant-core/scripts/yf_estimates.py` | yfinance（Yahoo Finance） | **预期修正**：EPS 一致预期 30/90 天变化、30 天上调/下调家数、目标价均值/中位/区间 vs 现价、近 120 天目标价/评级变动 | Yahoo 非官方、可能缺字段/滞后；仅美股；Finnhub 免费档这 4 个接口实测 403，由它代偿 |
 
 ```bash
 python3 quant-core/scripts/yf_options.py --symbol NVDA.US --expiry 2027-01-15
 python3 quant-core/scripts/macro_client.py all
 python3 quant-core/scripts/sec_client.py --symbol NVDA.US --facts
+python3 quant-core/scripts/yf_estimates.py NVDA.US          # 预期修正（EPS 趋势/目标价/评级变动）
 ```
 
 > ⚠️ `yf_options` 是 **OPRA 的替代（非等价）**：能算 GEX / MaxPain 结构估计，但不是实时报价；

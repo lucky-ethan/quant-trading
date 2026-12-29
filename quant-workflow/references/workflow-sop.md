@@ -277,6 +277,7 @@ python3 ../../quant-signals/scripts/expectation.py --symbol NVDA.US          # �
 python3 ../../quant-core/scripts/finnhub_client.py rec NVDA --limit 6        # 分析师评级按月
 python3 ../../quant-core/scripts/finnhub_client.py insider NVDA --days 90    # 内部人逐笔 + MSPR
 python3 ../../quant-core/scripts/finnhub_client.py earnings NVDA            # 财报 surprise（4 季）
+python3 ../../quant-core/scripts/yf_estimates.py NVDA.US                     # 预期修正（EPS 趋势/目标价/评级变动）
 # scan.py：单标的美股默认附带；多标的加 --expectation
 ```
 
@@ -284,7 +285,9 @@ python3 ../../quant-core/scripts/finnhub_client.py earnings NVDA            # �
 1. **卖方预期看迁移**：buy 侧 / 持有 / 卖侧的环比变化 + 加权分（1–5）；评级是**滞后确认**，不能单独当领先信号
 2. **内部人只把 P（公开市场买入）/ S（公开市场卖出）当信息**；A 授予 / F 缴税 / M 行权是机械交易，单列
 3. **财报 surprise 看超预期家数与均值**，连续超预期但股价不涨 = 预期已打满；口径 Finnhub 未声明（通常非 GAAP）
-4. 非美股 / 未配置 key → 报告写「数据不可得：<原因>」，不阻断主链
+4. **预期修正（Yahoo）看方向与背离**：EPS 一致预期 30/90 天变化 + 30 天上调/下调家数；目标价/评级 120 天偏哪边；
+   EPS 上修而目标价被砍 = 砍估值不砍盈利，反之 = 还没反应
+5. 非美股 / 未配置 key → 报告写「数据不可得：<原因>」，不阻断主链
 
 写进报告：`## 预期与筹码`（必填，含数字；写到内部人必须区分买入/卖出）。
 `validate_report.py` 会卡：缺章节 / 无事实数据 / 内部人不分买卖。

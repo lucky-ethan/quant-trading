@@ -29,6 +29,7 @@ TradingAgents 把它做成 trading_memory.md 的「反思」，AlphaChain 做成
     python3 journal.py list --open          # 未对账
     python3 journal.py review               # 对已到期的做对账（拉真实行情）
     python3 journal.py stats                # 按 setup 汇总胜率/平均收益/超额/概率校准 Brier
+    python3 journal.py report               # 归因报告（Markdown → journal/reports/attribution-YYYYMMDD.md）
 """
 
 from __future__ import annotations
@@ -346,6 +347,96 @@ def stats() -> dict:
     return out
 
 
+def report(out_dir: Path | None = None, today: str | None = None) -> tuple[Path, str]:
+    """归因报告（Markdown，2026-12-29 新增）——纯文本，落 journal/reports/attribution-<日期>.md。
+
+    回答「我的判断错在哪」：按 setup 的胜率/超额、退出原因分布（止损/目标/时间）、
+    概率校准（主观胜率 vs 实际胜率 + Brier）、最差/最好各 3 笔（带 thesis 摘要）。
+    """
+    rows_all = _load()
+    reviewed = [r for r in rows_all if r.get("status") == "reviewed"]
+    n_open = len(rows_all) - len(reviewed)
+    today = today or datetime.now(ZoneInfo("Asia/Shanghai")).strftime("%Y-%m-%d")
+    st = stats()
+    ov = st.pop("__overall__", {}) or {}
+
+    L = [f"# 决策日志归因报告 · {today}", "",
+         f"> 来源：`{journal_path()}` ｜ 已对账 {len(reviewed)} 条 ｜ 未对账 {n_open} 条", ""]
+    if not reviewed:
+        L += ["还没有已对账的决策：先用 `journal.py add ...`（或 `--from-card`）落库，"
+              "到期后 `journal.py review` 拉真实行情对账。", ""]
+    else:
+        L += ["## 总览", "", "| 指标 | 值 |", "|---|---|",
+              f"| 已对账 | {ov['n']} |",
+              f"| 胜率 | {ov['win_rate']}% |",
+              f"| 平均收益 | {ov['avg_ret']:+.2f}% |",
+              f"| 平均超额（vs 基准） | {ov['avg_alpha']}% |"]
+        prob_rows = [r for r in reviewed if r.get("probability") is not None]
+        avg_p = (sum(float(r["probability"]) for r in prob_rows) / len(prob_rows)
+                 if prob_rows else None)
+        L.append(f"| 概率校准 Brier | {ov['brier']}（n={ov['n_prob']}） |"
+                 if ov.get("brier") is not None else "| 概率校准 Brier | 无（记录没填主观胜率） |")
+        L.append("")
+
+        L += ["## 按 setup", "", "| setup | n | 胜率 | 平均收益 | 平均超额 | Brier |", "|---|---|---|---|---|---|"]
+        for k, b in st.items():
+            alp = f"{b['avg_alpha']}%" if b["avg_alpha"] is not None else "n/a"
+            L.append(f"| {k} | {b['n']} | {b['win_rate']}% | {b['avg_ret']:+.2f}% | {alp} | "
+                     f"{b['brier'] if b.get('brier') is not None else 'n/a'} |")
+        L.append("")
+
+        L += ["## 退出原因（第一层归因）", "", "| 退出 | 笔数 | 占比 |", "|---|---|---|"]
+        reasons: dict[str, int] = {}
+        for r in reviewed:
+            k = r.get("exit_reason", "unknown")
+            reasons[k] = reasons.get(k, 0) + 1
+        for k, n in sorted(reasons.items(), key=lambda kv: -kv[1]):
+            L.append(f"| {k} | {n} | {round(n / len(reviewed) * 100, 1)}% |")
+        L.append("")
+
+        L += ["## 概率校准", ""]
+        if avg_p is not None:
+            diff = (avg_p * 100) - ov["win_rate"]
+            bias = "高估" if diff > 0 else ("低估" if diff < 0 else "持平")
+            L.append(f"- 主观胜率均值 {avg_p * 100:.1f}% vs 实际胜率 {ov['win_rate']}%（n={len(prob_rows)}）"
+                     f" → {bias} {abs(diff):.1f}pp")
+            if ov.get("brier") is not None:
+                L.append(f"- Brier {ov['brier']}（0.25 ≈ 无信息；越低说明主观概率越准）")
+        else:
+            L.append("- 记录里没有 `probability`（主观胜率）→ 无法算校准；观点卡落库会自动带上")
+        L.append("")
+
+        def _line(r: dict) -> str:
+            th = str(r.get("thesis") or "")[:70].replace("\n", " ")
+            alp = f"{r['alpha_pct']}%" if r.get("alpha_pct") is not None else "n/a"
+            return (f"- `{r.get('id', '')}` {r.get('symbol', '')} {r.get('direction', '')} "
+                    f"{r.get('setup', '')} ｜ ret {r.get('ret_pct')}% · 超额 {alp} · "
+                    f"exit={r.get('exit_reason', 'n/a')} ｜ {th}")
+
+        by_ret = sorted(reviewed, key=lambda r: r.get("ret_pct", 0.0))
+        L += ["## 最差 3 笔", ""] + ([_line(r) for r in by_ret[:3]] or ["- 无"]) + [""]
+        L += ["## 最好 3 笔", ""] + ([_line(r) for r in list(reversed(by_ret))[:3]] or ["- 无"]) + [""]
+
+        L += ["## 样本与提示（确定性判断，不做投资建议）", ""]
+        if ov["n"] < 30:
+            L.append(f"- 已对账 n={ov['n']} < 30：只够看方向，**不足以判定任何 setup 有效**（证据台账门槛 n≥30）")
+        weak = [k for k, b in st.items() if b["n"] >= 10 and b["win_rate"] < 50 and (b["avg_alpha"] or 0) < 0]
+        if weak:
+            L.append("- 样本 ≥10 且 胜率<50%、超额<0 的 setup：" + "、".join(weak) + " → 暂停使用，回炉验证")
+        if ov.get("brier") is not None and ov.get("n_prob", 0) >= 10 and ov["brier"] > 0.25:
+            L.append("- Brier > 0.25：主观胜率没有区分度（或系统性偏离），先不要把'我觉得 60% 胜率'当依据")
+        if not L[-1].startswith("- "):
+            L.append("- 继续攒样本；每笔观点卡都落库，到期自动对账")
+        L.append("")
+
+    text = "\n".join(L)
+    d = Path(out_dir) if out_dir else (journal_dir() / "reports")
+    d.mkdir(parents=True, exist_ok=True)
+    path = d / f"attribution-{today.replace('-', '')}.md"
+    path.write_text(text, encoding="utf-8")
+    return path, text
+
+
 def main():
     ap = argparse.ArgumentParser(description="决策日志 + 事后对账")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -377,7 +468,8 @@ def main():
     l.add_argument("--json", action="store_true")
 
     sub.add_parser("review", help="对到期决策做对账")
-    sub.add_parser("stats", help="按 setup 汇总")
+    sub.add_parser("stats", help="按 setup 汇总（胜率/超额/Brier）")
+    sub.add_parser("report", help="生成归因报告（Markdown → journal/reports/）")
 
     args = ap.parse_args()
 
@@ -450,6 +542,10 @@ def main():
                                             if ov.get("brier") is not None else ""))
         if ov.get("brier") is not None:
             print("  ↑ Brier = mean((主观胜率 − 实际输赢)^2)；0.25 ≈ 无信息，越低说明概率越准")
+    elif args.cmd == "report":
+        path, text = report()
+        print(text)
+        print(f"\n已保存：{path}")
 
 
 if __name__ == "__main__":

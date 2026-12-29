@@ -960,6 +960,15 @@ try:
     check("stats 胜率/平均", _st["thesis"]["win_rate"] == 50.0 and _st["thesis"]["avg_ret"] == 3.0)
     check("stats Brier 计算", _st["thesis"]["brier"] is not None
           and abs(_st["thesis"]["brier"] - 0.2525) < 0.01)
+    _rows2[1].update({"exit_reason": "target", "thesis": "回踩做多"})
+    _rows2[2].update({"exit_reason": "stop", "thesis": "破位做空"})
+    _jour._save(_rows2)
+    _rp, _rt = _jour.report()
+    check("归因报告写出文件", _rp.exists() and _rp.name.startswith("attribution-"))
+    check("归因报告含总览/setup/退出原因/Brier",
+          all(x in _rt for x in ("总览", "按 setup", "退出原因", "概率校准", "Brier")))
+    check("归因报告含退出原因分布", "target" in _rt and "stop" in _rt)
+    check("归因报告样本不足提示", "不足以判定" in _rt)
 finally:
     _jour.journal_path, _jour.journal_dir = _jp2, _jd2
 
@@ -1261,8 +1270,42 @@ _dig = _exp.format_digest({"symbol": "NVDA", "days": 90, "errors": [],
 check("expectation: digest 含三段与口径", all(k in _dig for k in ("卖方预期", "内部人", "财报 surprise", "口径")))
 check("expectation: digest 含环比迁移与 P/S", "buy 侧 8 → 6" in _dig and "买入 P 1 笔 / 卖出 S 2 笔" in _dig)
 
-# 单块失败不阻断其它块（monkeypatch analyze 内部调用的 fh 函数）
+# ── 预期修正（yf_estimates，2026-12-29 新增；纯离线：summarize 吃 raw 字典）──
+import yf_estimates as _yfe
+
+_raw_est = {"ok": True, "symbol": "NVDA", "as_of": "2026-12-29",
+            "eps_trend": {"0y": {"current": 9.65, "d30": 9.65, "d90": 9.31},
+                          "0q": {"current": 2.87, "d30": 2.88, "d90": 2.74}},
+            "eps_revisions": {"0y": {"up_30d": 43, "down_30d": 1}},
+            "earnings_estimate": {}, "revenue_estimate": {},
+            "price_target": {"current": 141.3, "mean": 233.4, "median": 230.0,
+                             "high": 360.0, "low": 135.0},
+            "actions": [{"pt_action": "lowers", "action": "main"},
+                        {"pt_action": "lowers", "action": "down"},
+                        {"pt_action": "raises", "action": "up"},
+                        {"pt_action": "", "action": "init"}],
+            "errors": []}
+_ys = _yfe.summarize(_raw_est)
+check("yf_estimates: 90 天预期变动", abs(_ys["eps"]["0y"]["chg_90d_pct"] - 3.65) < 0.05,
+      str(_ys["eps"]["0y"]["chg_90d_pct"]))
+check("yf_estimates: 30 天净上调家数", _ys["revisions"]["0y"]["net_30d"] == 42)
+check("yf_estimates: 目标价较现价空间", abs(_ys["price_target"]["upside_pct"] - 65.2) < 0.2)
+check("yf_estimates: 目标价下调/上调计数", _ys["actions"]["pt_cut"] == 2 and _ys["actions"]["pt_raise"] == 1)
+check("yf_estimates: 评级下调/上调计数", _ys["actions"]["grade_down"] == 1 and _ys["actions"]["grade_up"] == 1)
+_ytxt = _yfe.format_report(_ys)
+check("yf_estimates: 文本含目标价与变动", "目标价" in _ytxt and "目标价下调 2" in _ytxt)
+check("yf_estimates: 不可用时给出原因", "不可用" in _yfe.format_report({"available": False, "errors": ["x"]}))
+_ok_rej = False
+try:
+    _yfe._norm_symbol("700.HK")
+except _yfe.YfEstimatesError:
+    _ok_rej = True
+check("yf_estimates: 非美股拒绝", _ok_rej)
+check("yf_estimates: 空 raw 返回不可用", _yfe.summarize({})["available"] is False)
+
+# 单块失败不阻断其它块（monkeypatch analyze 内部调用的 fh 函数 + yfe.estimate）
 _fh_orig = (_fh.recommendations, _fh.insider_transactions, _fh.insider_sentiment, _fh.earnings)
+_yfe_orig = _exp.yfe.estimate
 try:
     def _boom(*a, **k):
         raise _fh.FinnhubError("boom")
@@ -1271,16 +1314,20 @@ try:
     _fh.insider_sentiment = lambda *a, **k: []
     _fh.earnings = lambda *a, **k: [{"period": "2026-12-31", "actual": 2.68, "estimate": 2.53,
                                      "surprise": 0.15, "surprise_pct": 6.13}]
+    _exp.yfe.estimate = lambda *a, **k: dict(_ys)
     _ar = _exp.analyze("NVDA.US")
     check("expectation: 部分失败仍返回其它块", _ar["ok"] is True
           and _ar["summary"]["ratings"]["available"] is False
-          and _ar["summary"]["earnings"]["available"] is True)
+          and _ar["summary"]["earnings"]["available"] is True
+          and _ar["summary"]["revisions"]["available"] is True)
     check("expectation: 失败记入 errors", len(_ar["errors"]) == 1 and "ratings" in _ar["errors"][0])
     _dg2 = _exp.format_digest(_ar)
     check("expectation: 缺块显示无数据并提示失败", "【卖方预期】无数据" in _dg2 and "部分数据获取失败" in _dg2)
+    check("expectation: 含 Yahoo 预期修正块", "【预期修正 · Yahoo】" in _dg2 and "目标价下调 2" in _dg2)
 finally:
     (_fh.recommendations, _fh.insider_transactions,
      _fh.insider_sentiment, _fh.earnings) = _fh_orig
+    _exp.yfe.estimate = _yfe_orig
 
 print(f"\n结果：{PASS} 通过 / {FAIL} 失败")
 sys.exit(1 if FAIL else 0)

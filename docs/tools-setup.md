@@ -13,7 +13,7 @@
 | **numpy** | ≥1.23 | ✅ | 数值运算 | `requirements.txt` |
 | **Longbridge CLI** | ≥0.32 | ✅ | **主数据源**：行情 / K 线 / 新闻 / PCR / 财报日历 | `brew install --cask longbridge/tap/longbridge-terminal` |
 | **Longbridge 账户** | 已订阅 LV1 | ✅ | 美股 / 港股实时行情 | open.longbridge.cn |
-| yfinance | ≥0.2 | ❌ | `yf_options.py`：期权链 ATM IV / OI 墙 / Max Pain / GEX 估算 | `pip install yfinance` |
+| yfinance | ≥0.2 | ❌ | `yf_options.py`：期权链估算；`yf_estimates.py`：**预期修正**（EPS 一致预期 30/90 天变化、目标价、评级变动） | `pip install yfinance` |
 | pyarrow | ≥14 | ❌ | 读 parquet（如 marketparquet 归档） | `pip install pyarrow` |
 | SEC User-Agent | 真实邮箱 | ❌ | `sec_client.py` 访问 EDGAR 必须带联系方式 | 见 §四 |
 | **金十 MCP** `jin10` | 远程 HTTP | ❌ | 本周财经日历 / 7x24 中文快讯 / 资讯 / 宏观品种 | WorkBuddy 自定义 MCP（§五） |
@@ -44,7 +44,8 @@ python3 quant-workflow/scripts/doctor.py
 ## 三、可选 Python 包
 
 ```bash
-pip install yfinance pyarrow     # 期权链估算 + 读 parquet
+pip install yfinance pyarrow     # 期权链估算 / 预期修正 + 读 parquet
+python3 quant-core/scripts/yf_estimates.py NVDA.US   # 预期修正（Finnhub 免费档 4 个接口 403，用 Yahoo 代偿）
 ```
 
 ## 四、SEC User-Agent（用 `sec_client.py` 时）

@@ -235,6 +235,7 @@ python3 scripts/journal.py add --from-card ~/work/AI量化/个股分析/nvda-the
 python3 scripts/journal.py list --open     # 未对账
 python3 scripts/journal.py review          # 到期自动对账：收益/相对 SPY 超额/止损·目标·时间 归因
 python3 scripts/journal.py stats           # 按 setup 汇总胜率/平均收益/超额 + Brier（主观胜率校准）
+python3 scripts/journal.py report          # 归因报告（总览/setup/退出原因/概率校准/最差最好/样本提示）→ journal/reports/
 ```
 
 记录字段除既有字段外还存：`consensus`（分歧点）/ `catalyst`（催化剂）/ `probability`（主观胜率，0–1）/

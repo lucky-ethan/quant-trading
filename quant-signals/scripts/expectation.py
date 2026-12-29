@@ -8,6 +8,8 @@
      机械交易（授予 A / 缴税 F / 行权 M …）笔数、净股数、金额、最大几笔；
      月度内部人情绪 MSPR
   3) 财报 surprise：近 4 季 actual vs estimate、超预期家数、最近一期与均值
+  4) 预期修正（Yahoo，2026-12-29 新增）：EPS 一致预期当前 vs 30/90 天前、30 天上调/下调家数、
+     目标价均值/中位/区间 vs 现价、近 120 天目标价下调/上调与评级变动条数
 
 **不做什么**：不判断利多利空、不判断「预期是否已兑现」、不降级/升级——
 那是模型的事（写进报告「预期与筹码」段，校验器要求有数字或注明数据不可得）。
@@ -36,10 +38,12 @@ import json
 from datetime import date
 
 import finnhub_client as fh
+import yf_estimates as yfe
 
 BOUNDARY = ("⚠️ 口径：Finnhub 免费档（仅美股、60 次/分）；分析师评级是按月快照（滞后确认，不是实时观点）；"
             "内部人 Form 4/5 有申报滞后且含授予/缴税/行权等机械交易；财报会计口径 Finnhub 未声明"
-            "（通常非 GAAP），免费档只有 4 个季度。")
+            "（通常非 GAAP），免费档只有 4 个季度；预期修正/目标价/评级变动来自 Yahoo Finance（非官方接口，"
+            "可能滞后或覆盖不全）。")
 JUDGE_HINT = ("  ↑ 以上只是事实与确定性统计。「预期是否已兑现 / 已反映在价格」「内部人卖出是否值得担心」"
               "由模型判断后写进报告「预期与筹码」段。")
 
@@ -174,7 +178,8 @@ def summarize_earnings(rows: list[dict]) -> dict:
 
 
 def build_summary(symbol: str, recs: list[dict], tx: list[dict],
-                  sent: list[dict], earn: list[dict], days: int = 90) -> dict:
+                  sent: list[dict], earn: list[dict], days: int = 90,
+                  est: dict | None = None) -> dict:
     return {
         "symbol": fh._norm_symbol(symbol),
         "as_of": date.today().isoformat(),
@@ -182,16 +187,17 @@ def build_summary(symbol: str, recs: list[dict], tx: list[dict],
         "ratings": summarize_ratings(recs),
         "insiders": summarize_insiders(tx, sent, days=days),
         "earnings": summarize_earnings(earn),
+        "revisions": est or {"available": False},   # Yahoo 预期修正（EPS 趋势/目标价/评级变动）
     }
 
 
 # ---------------------------------------------------------------- 取数（部分失败不阻断）
 
 def analyze(symbol: str, days: int = 90) -> dict:
-    """取 Finnhub 三块数据并汇总；单块失败只记入 errors，不影响其它块。"""
+    """取 Finnhub 三块 + Yahoo 预期修正；单块失败只记入 errors，不影响其它块。"""
     sym = fh._norm_symbol(symbol)          # 非美股 / 非法代码直接抛 FinnhubError
     errors: list[str] = []
-    recs, tx, sent, earn = [], [], [], []
+    recs, tx, sent, earn, est = [], [], [], [], None
     try:
         recs = fh.recommendations(sym, limit=12)
     except Exception as e:  # noqa: BLE001
@@ -208,9 +214,13 @@ def analyze(symbol: str, days: int = 90) -> dict:
         earn = fh.earnings(sym)
     except Exception as e:  # noqa: BLE001
         errors.append(f"earnings: {type(e).__name__}: {str(e)[:120]}")
-    summary = build_summary(sym, recs, tx, sent, earn, days=days)
+    try:
+        est = yfe.estimate(sym)             # Yahoo：预期修正 / 目标价 / 评级变动
+    except Exception as e:  # noqa: BLE001
+        errors.append(f"estimates: {type(e).__name__}: {str(e)[:120]}")
+    summary = build_summary(sym, recs, tx, sent, earn, days=days, est=est)
     return {"symbol": sym, "days": days, "summary": summary, "errors": errors,
-            "ok": not (len(errors) == 4)}
+            "ok": not (len(errors) == 5)}
 
 
 # ---------------------------------------------------------------- 展示
@@ -228,7 +238,7 @@ def _usd(v: float) -> str:
 def format_digest(res: dict) -> str:
     s = res["summary"]
     sym = s["symbol"]
-    L = [f"🎯 预期与筹码 · {sym}（Finnhub 免费档，内部人窗口近 {s.get('days', 90)} 天，数据截至 {s['as_of']}）"]
+    L = [f"🎯 预期与筹码 · {sym}（Finnhub 免费档 + Yahoo 预期修正，内部人窗口近 {s.get('days', 90)} 天，数据截至 {s['as_of']}）"]
 
     r = s.get("ratings") or {}
     if r.get("available"):
@@ -288,6 +298,31 @@ def format_digest(res: dict) -> str:
                  f" ｜ 均值 {avg}")
     else:
         L.append("  【财报 surprise】无数据")
+
+    rv = s.get("revisions") or {}
+    if rv.get("available"):
+        e0 = (rv.get("eps") or {}).get("0y") or {}
+        rr = (rv.get("revisions") or {}).get("0y") or {}
+        pt = rv.get("price_target") or {}
+        acts = rv.get("actions") or {}
+        bits = []
+        if e0.get("current") is not None:
+            c30 = f"{e0['chg_30d_pct']:+.1f}%" if e0.get("chg_30d_pct") is not None else "n/a"
+            c90 = f"{e0['chg_90d_pct']:+.1f}%" if e0.get("chg_90d_pct") is not None else "n/a"
+            bits.append(f"今年 EPS 一致预期 {e0['current']:.2f}（30 天 {c30} / 90 天 {c90}）")
+        if rr.get("up_30d") is not None:
+            bits.append(f"30 天上调 {int(rr['up_30d'] or 0)} 家 / 下调 {int(rr['down_30d'] or 0)} 家")
+        if bits:
+            L.append("  【预期修正 · Yahoo】" + " ｜ ".join(bits))
+        if pt.get("mean") is not None:
+            up = f"，较现价 {pt['upside_pct']:+.1f}%" if pt.get("upside_pct") is not None else ""
+            med = f"{pt['median']:.0f}" if pt.get("median") is not None else "n/a"
+            L.append(f"     目标价均值 {pt['mean']:.0f} / 中位 {med}（区间 {pt.get('low')}–{pt.get('high')}）{up}")
+        if acts.get("n"):
+            L.append(f"     近 120 天变动 {acts['n']} 条：目标价下调 {acts.get('pt_cut', 0)} / 上调 {acts.get('pt_raise', 0)}"
+                     f" ｜ 评级上调 {acts.get('grade_up', 0)} / 下调 {acts.get('grade_down', 0)}")
+    elif any(str(x).startswith("estimates") for x in (res.get("errors") or [])):
+        L.append("  【预期修正 · Yahoo】不可用（yfinance 取数失败，见 errors）")
 
     for err in res.get("errors") or []:
         L.append(f"  ⚠️ 部分数据获取失败：{err}")
