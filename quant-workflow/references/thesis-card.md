@@ -93,7 +93,12 @@ python3 quant-workflow/scripts/validate_report.py ~/work/AI量化/个股分析/n
 # 2) 落库：解析卡片 → 追加 decisions.jsonl + 卡片副本存 journal/cards/
 python3 quant-history/scripts/journal.py add --from-card ~/work/AI量化/个股分析/nvda-thesis-20261229.md
 
-# 3) 到期对账（拉真实行情）+ 归因统计（胜率 / 平均收益 / 超额 / 概率校准 Brier）
+# 3) 执行三态（2026-12-30）：
+python3 quant-history/scripts/journal.py track                         # 每天：现价/是否进区间/距止损目标/已过 N 日
+python3 quant-history/scripts/journal.py fill <id> --entry 134.5      # 实际入场（持有期改从入场日起算）
+python3 quant-history/scripts/journal.py cancel <id> --reason "未回踩"  # 放弃（不进统计）
+
+# 4) 到期对账（拉真实行情）+ 归因统计（胜率 / 平均收益 / 超额 / 概率校准 Brier）
 python3 quant-history/scripts/journal.py review
 python3 quant-history/scripts/journal.py stats
 ```

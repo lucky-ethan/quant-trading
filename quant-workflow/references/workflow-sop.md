@@ -302,7 +302,11 @@ python3 ../../quant-core/scripts/yf_estimates.py NVDA.US                     # �
 python3 ../../quant-workflow/scripts/validate_report.py ~/work/AI量化/个股分析/nvda-thesis-20261229.md --profile thesis
 # 2) 落库：解析观点卡 → decisions.jsonl + 卡片副本 journal/cards/（纯文本，无数据库）
 python3 ../../quant-history/scripts/journal.py add --from-card ~/work/AI量化/个股分析/nvda-thesis-20261229.md
-# 3) 到期对账 + 归因（胜率 / 平均收益 / 超额 / Brier 概率校准）
+# 3) 执行三态（2026-12-30）：每天 track；进了区间成交了才 fill；放弃就 cancel
+python3 ../../quant-history/scripts/journal.py track
+python3 ../../quant-history/scripts/journal.py fill <id> --entry 134.5 --shares 10
+python3 ../../quant-history/scripts/journal.py cancel <id> --reason "未回踩"
+# 4) 到期对账 + 归因（胜率 / 平均收益 / 超额 / Brier 概率校准）
 python3 ../../quant-history/scripts/journal.py review
 python3 ../../quant-history/scripts/journal.py stats
 ```

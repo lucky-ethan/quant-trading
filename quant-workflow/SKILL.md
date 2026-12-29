@@ -147,7 +147,9 @@ python3 -c "import events;print(events.effective_weight('2026-12-11T21:00:00Z'))
 | **短线操作手册**（1–5 日：RSI2 超跌反弹 / 20 日突破 / 缺口统计 / 时间止损） | `references/short-term-playbook.md` |
 | **事件驱动手册**（指数纳入/解禁/舆论炸弹：分层触发 + 15m 确认 + T+2） | `references/event-driven-playbook.md` |
 | **证据台账**（每条规则的状态/样本/结果/复现命令；写计划前先查） | `references/evidence-registry.md` |
-| **观点卡**（实质意见第一屏：一句话观点/分歧点/催化剂/赔率/证伪/跟踪；单票 ⚠️ 轨道 ≤1%） | `references/thesis-card.md` |
+| **观点卡**（实质意见第一屏：一句话观点/分歧点/最强反方/催化剂/赔率/期权隐含与估值锚/证伪/跟踪；单票 ⚠️ 轨道 ≤1%） | `references/thesis-card.md` |
+| **操作手册**（每天几点做什么 · 3 张表 · 一票否决 · 执行三态） | `references/operating-manual.md` |
+| **战法授权清单**（今天允许用哪些战法 / 禁用清单 / 0 仓观察） | `references/playbook.md` |
 
 ## 输出规范（强制）
 

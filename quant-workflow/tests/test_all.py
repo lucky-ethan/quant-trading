@@ -1006,6 +1006,50 @@ finally:
     _jour.add = _oadd
     sys.argv = _argv_bak
 
+# 执行三态 fill / cancel / track + entry_high（2026-12-30）
+check("parse_card：解析入场区间上沿", _jour.parse_card(_tc).get("entry_high") == 137.0)
+_td3 = Path(_tempfile.mkdtemp())
+_jp3, _jd3 = _jour.journal_path, _jour.journal_dir
+_jour.journal_path = lambda: _td3 / "decisions.jsonl"
+_jour.journal_dir = lambda: _td3
+try:
+    _rec3 = _jour.add({"symbol": "NVDA.US", "direction": "long", "setup": "thesis", "horizon": 10,
+                       "entry": 133.0, "entry_high": 137.0, "stop": 127.0, "target": 158.0,
+                       "probability": 0.45})
+    _t1 = _jour.track(today="2026-12-30", prices={"NVDA.US": 141.85})[0]
+    check("track：未入场 + 距区间 -3.4%",
+          _t1["in_entry_zone"] is False and abs(_t1["to_entry_pct"] + 3.4) < 0.1, str(_t1.get("to_entry_pct")))
+    check("track：距止损 10.5% / 距目标 11.4%",
+          abs(_t1["dist_stop_pct"] - 10.5) < 0.1 and abs(_t1["dist_target_pct"] - 11.4) < 0.1)
+    _t2 = _jour.track(today="2026-12-31", prices={"NVDA.US": 135.0})[0]
+    check("track：进入入场区间", _t2["in_entry_zone"] is True and _t2["to_entry_pct"] == 0.0)
+    _t3 = _jour.track(today="2027-01-02", prices={"NVDA.US": 128.5})[0]
+    check("track：接近止损（≤3%）", _t3["near_stop"] is True and _t3["hit_stop"] is False)
+    _t4 = _jour.track(today="2027-01-03", prices={"NVDA.US": 126.0})[0]
+    check("track：触发止损", _t4["hit_stop"] is True)
+    _f = _jour.fill(_rec3["id"], entry=134.5, date_s="2026-12-31")
+    check("fill：记录实际入场", _f["filled"] is True and _f["entry_actual"] == 134.5
+          and _f["filled_at"] == "2026-12-31")
+    _t5 = _jour.track(today="2027-01-02", prices={"NVDA.US": 141.85})[0]
+    check("track：fill 后按入场价算浮盈", _t5["filled"] is True and abs(_t5["unrealized_pct"] - 5.46) < 0.1,
+          str(_t5.get("unrealized_pct")))
+    _rec4 = _jour.add({"symbol": "AMD.US", "direction": "short", "setup": "thesis", "horizon": 5,
+                       "entry": 200.0, "stop": 210.0, "target": 180.0})
+    _c = _jour.cancel(_rec4["id"], reason="未触发")
+    check("cancel：状态改 cancelled", _c["status"] == "cancelled" and _c["cancel_reason"] == "未触发")
+    check("cancel：不进 track",
+          len(_jour.track(today="2026-12-30", prices={"NVDA.US": 141.85, "AMD.US": 200})) == 1)
+    _bad = False
+    try:
+        _jour.fill(_rec4["id"], entry=199.0)
+    except ValueError:
+        _bad = True
+    check("cancelled 记录不能再 fill", _bad)
+    _txt3 = _jour.format_track([_t1])
+    check("track 文本：未入场/距止损/fill 提示", "未入场" in _txt3 and "距止损" in _txt3 and "journal.py fill" in _txt3)
+finally:
+    _jour.journal_path, _jour.journal_dir = _jp3, _jd3
+
 
 # ── 2026-12-20：新闻审计（news_audit）/ 新闻密度 / narrative 词表 ──
 import news_audit as _na

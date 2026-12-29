@@ -30,6 +30,11 @@ TradingAgents 把它做成 trading_memory.md 的「反思」，AlphaChain 做成
     python3 journal.py review               # 对已到期的做对账（拉真实行情）
     python3 journal.py stats                # 按 setup 汇总胜率/平均收益/超额/概率校准 Brier
     python3 journal.py report               # 归因报告（Markdown → journal/reports/attribution-YYYYMMDD.md）
+
+    # 执行三态（2026-12-30）：开卡之后到底做没做、现在离止损/目标多远
+    python3 journal.py track                # 每天：现价 / 是否进入区间 / 距止损·目标 / 已过 N 交易日
+    python3 journal.py fill <id> --entry 134.5 --shares 10   # 实际入场（之后按入场日起算持有期）
+    python3 journal.py cancel <id> --reason "未回踩"         # 放弃（不进统计）
 """
 
 from __future__ import annotations
@@ -136,6 +141,142 @@ def add(rec: dict) -> dict:
     return rec
 
 
+# ---------------------------------------------------------------- 执行三态：fill / cancel / track（2026-12-30）
+
+def _find(rows: list[dict], rid: str) -> dict:
+    r = next((x for x in rows if x.get("id") == rid), None)
+    if r is None:
+        raise ValueError(f"找不到记录 {rid}")
+    return r
+
+
+def fill(rid: str, entry: float | None = None, shares: float | None = None,
+         date_s: str | None = None) -> dict:
+    """记录「实际入场」：带 filled / filled_at / entry_actual。之后 review 按入场日起算持有期。"""
+    rows = _load()
+    r = _find(rows, rid)
+    if r.get("status") != "open":
+        raise ValueError(f"只有 open 的记录能 fill（当前 {r.get('status')}）")
+    now = datetime.now(ZoneInfo("Asia/Shanghai"))
+    px = float(entry) if entry is not None else r.get("entry")
+    if not px or px <= 0:
+        raise ValueError("需要 --entry 或原记录里有 entry")
+    r["filled"] = True
+    r["filled_at"] = date_s or now.strftime("%Y-%m-%d")
+    r["entry_actual"] = round(px, 4)
+    if shares is not None:
+        r["shares"] = shares
+    _save(rows)
+    return r
+
+
+def cancel(rid: str, reason: str = "", date_s: str | None = None) -> dict:
+    """放弃这张卡（未入场 / 过期不候）：status=cancelled，不进 stats。"""
+    rows = _load()
+    r = _find(rows, rid)
+    if r.get("status") != "open":
+        raise ValueError(f"只有 open 的记录能 cancel（当前 {r.get('status')}）")
+    now = datetime.now(ZoneInfo("Asia/Shanghai"))
+    r["status"] = "cancelled"
+    r["cancel_reason"] = reason
+    r["cancelled_at"] = date_s or now.strftime("%Y-%m-%d")
+    _save(rows)
+    return r
+
+
+def track(today: str | None = None, prices: dict | None = None) -> list[dict]:
+    """持有期跟踪（每天跑）：对 open 的卡算 现价 / 是否进入入场区间 / 距止损 / 距目标 / 已过交易日。
+
+    prices: 调试/测试用 {symbol: price}，给了就不拉行情（此时 td_held 为 None）。
+    """
+    rows = _load()
+    today = today or datetime.now(ZoneInfo("Asia/Shanghai")).strftime("%Y-%m-%d")
+    out: list[dict] = []
+    p = None
+    df_cache: dict = {}
+    if prices is None:
+        from data_adapter import completed_bars, get_provider
+        p = get_provider()
+    for r in rows:
+        if r.get("status") != "open":
+            continue
+        sym = r["symbol"]
+        close, td_held = None, None
+        if prices is not None:
+            close = prices.get(sym)
+        else:
+            if sym not in df_cache:
+                df_cache[sym] = completed_bars(p.kline(sym, "day", 200))
+            df = df_cache[sym]
+            close = float(df["close"].iloc[-1])
+            base = str(r.get("filled_at") or r.get("created"))[:10]
+            idxs = [str(x)[:10] for x in df.index]
+            td_held = sum(1 for x in idxs if base < x <= today)
+        entry = r.get("entry_actual") if r.get("filled") else r.get("entry")
+        hi = r.get("entry_high") or entry
+        stop, target = r.get("stop"), r.get("target")
+        h = int(r.get("horizon", 5))
+        sign = 1 if r.get("direction") == "long" else -1
+        d = {"id": r.get("id"), "symbol": sym, "direction": r.get("direction"),
+             "setup": r.get("setup"), "filled": bool(r.get("filled")),
+             "close": close, "entry": entry, "entry_high": hi,
+             "stop": stop, "target": target, "horizon": h,
+             "td_held": td_held,
+             "td_left": (max(h - td_held, 0) if td_held is not None else None)}
+        if close is not None and entry:
+            d["unrealized_pct"] = round((close / float(entry) - 1) * 100 * sign, 2)
+            if stop:
+                d["dist_stop_pct"] = round((close - float(stop)) / close * 100 * sign, 1)
+                d["near_stop"] = bool(0 < d["dist_stop_pct"] <= 3)
+                d["hit_stop"] = bool(d["dist_stop_pct"] <= 0)
+            if target:
+                d["dist_target_pct"] = round((float(target) / close - 1) * 100 * sign, 1)
+                d["hit_target"] = bool(d["dist_target_pct"] <= 0)
+            lo = float(entry)
+            hi_f = float(hi)
+            d["in_entry_zone"] = bool(lo <= close <= hi_f)
+            if close > hi_f:
+                d["to_entry_pct"] = round((hi_f / close - 1) * 100, 1)   # 负数 = 还需跌多少到入场上沿
+            elif close < lo:
+                d["to_entry_pct"] = round((lo / close - 1) * 100, 1)
+            else:
+                d["to_entry_pct"] = 0.0
+        out.append(d)
+    return out
+
+
+def format_track(items: list[dict], today: str | None = None) -> str:
+    if not items:
+        return "（没有 open 的观点）"
+    L = [f"📌 持有期跟踪 · {today or datetime.now(ZoneInfo('Asia/Shanghai')).strftime('%Y-%m-%d')}"
+         f"（{len(items)} 张 open）"]
+    for d in items:
+        head = f"  {d['id']} {d['symbol']} {d['direction']} {d['setup']} ｜ "
+        if d.get("close") is None:
+            L.append(head + "行情未取到")
+            continue
+        seg = [f"现价 {d['close']}"]
+        if d.get("hit_stop"):
+            seg.append("🚫 已触止损")
+        elif d.get("hit_target"):
+            seg.append("🎯 已到目标")
+        elif d.get("filled"):
+            seg.append(f"已入场 @{d['entry']}（浮盈 {d.get('unrealized_pct', 0):+.1f}%）")
+        elif d.get("in_entry_zone"):
+            seg.append(f"✅ 进入入场区间 {d['entry']}–{d['entry_high']}（未记录 fill）")
+        else:
+            seg.append(f"未入场（距区间 {d.get('to_entry_pct', 0):+.1f}%）")
+        if d.get("dist_stop_pct") is not None:
+            seg.append(f"距止损 {d['dist_stop_pct']:+.1f}%" + ("  ⚠️接近" if d.get("near_stop") else ""))
+        if d.get("dist_target_pct") is not None:
+            seg.append(f"距目标 {d['dist_target_pct']:+.1f}%")
+        if d.get("td_held") is not None:
+            seg.append(f"已过 {d['td_held']}/{d['horizon']} 交易日（剩 {d['td_left']}）")
+        L.append(head + " ｜ ".join(seg))
+    L.append("  ↑ 只是位置事实；fill / cancel 由你确认：journal.py fill <id> --entry <价> ｜ journal.py cancel <id>")
+    return "\n".join(L)
+
+
 # ---------------------------------------------------------------- 观点卡解析（落文档 → 落库）
 
 def _sec(text: str, name: str) -> str:
@@ -186,12 +327,14 @@ def parse_card(text: str) -> dict:
     pos = _num(t, r"仓位[：:][^\d\n]{0,6}(\d+(?:\.\d+)?)\s*%")
     conf_m = re.search(r"置信度[：:]\s*([^｜|\n]+)", t)
 
+    em = re.search(r"入场[：:]\s*([\d.]+)\s*[–\-—~至到]\s*([\d.]+)", t)
     return {
         "symbol": symbol,
         "direction": direction,
         "setup": "thesis",
         "horizon": int(horizon) if horizon else 5,
         "entry": _num(t, r"入场[：:]\s*([\d.]+)"),
+        "entry_high": float(em.group(2)) if em else None,
         "stop": _num(t, r"止损[：:]\s*([\d.]+)"),
         "target": _num(t, r"目标[：:]\s*([\d.]+)"),
         "odds": _num(t, r"盈亏比[：:]\s*([\d.]+)"),
@@ -235,9 +378,10 @@ def review(today: str | None = None) -> list[dict]:
         if sym not in kls:
             kls[sym] = completed_bars(p.kline(sym, "day", 400))
         df = kls[sym]
-        created = str(r.get("created", ""))[:10]
+        # 已记录实际入场 → 持有期从入场日起算；否则从建卡日起算
+        created = str(r.get("filled_at") or r.get("created", ""))[:10]
         h = int(r.get("horizon", 5))
-        # 到期判断：created 之后第 h 个交易日已经收盘
+        # 到期判断：起点之后第 h 个交易日已经收盘
         idx = _next_trading_day_index(df, created, h)
         if idx is None:
             continue
@@ -245,8 +389,8 @@ def review(today: str | None = None) -> list[dict]:
         if exit_date >= today:
             continue  # 还没到期
 
-        # 入场价：有 entry 用 entry，否则用信号日收盘（当日或之后第一个交易日）
-        entry = r.get("entry")
+        # 入场价：已 fill 用 entry_actual → 有 entry 用 entry → 否则用信号日收盘
+        entry = r.get("entry_actual") if r.get("filled") else r.get("entry")
         if entry is None:
             entry = float(df["close"].iloc[idx - h]) if idx - h >= 0 else None
         if entry is None:
@@ -471,6 +615,19 @@ def main():
     sub.add_parser("stats", help="按 setup 汇总（胜率/超额/Brier）")
     sub.add_parser("report", help="生成归因报告（Markdown → journal/reports/）")
 
+    fp = sub.add_parser("fill", help="记录实际入场（执行三态之一）")
+    fp.add_argument("id")
+    fp.add_argument("--entry", type=float, default=None)
+    fp.add_argument("--shares", type=float, default=None)
+    fp.add_argument("--date", dest="date", default=None)
+    cp = sub.add_parser("cancel", help="放弃这张卡（未入场/过期不候）")
+    cp.add_argument("id")
+    cp.add_argument("--reason", default="")
+    cp.add_argument("--date", dest="date", default=None)
+    tp = sub.add_parser("track", help="持有期跟踪（每天跑：距止损/目标/是否进入区间）")
+    tp.add_argument("--prices", default=None, help="调试用：SYM=price,SYM2=price（不走行情）")
+    tp.add_argument("--json", action="store_true")
+
     args = ap.parse_args()
 
     if args.cmd == "add":
@@ -515,7 +672,8 @@ def main():
             print(json.dumps(rows, ensure_ascii=False, indent=2))
             return
         for r in rows:
-            print(f"{r.get('id',''):18s} {r.get('status',''):9s} {r.get('symbol',''):9s} "
+            _st = "filled" if (r.get("status") == "open" and r.get("filled")) else r.get("status", "")
+            print(f"{r.get('id',''):18s} {_st:9s} {r.get('symbol',''):9s} "
                   f"{r.get('direction',''):5s} {r.get('setup',''):9s} h={r.get('horizon')} "
                   f"entry={r.get('entry')} ret={r.get('ret_pct')} alpha={r.get('alpha_pct')}"
                   + (f" p={r.get('probability')}" if r.get("probability") is not None else ""))
@@ -546,6 +704,34 @@ def main():
         path, text = report()
         print(text)
         print(f"\n已保存：{path}")
+    elif args.cmd == "fill":
+        try:
+            r = fill(args.id, entry=args.entry, shares=args.shares, date_s=args.date)
+        except ValueError as e:
+            print(f"❌ {e}", file=sys.stderr)
+            return 2
+        print(f"✅ 已记录入场 {r['id']}：{r['symbol']} @{r.get('entry_actual')}（{r.get('filled_at')}）"
+              f"｜ 持有期从入场日起算 {r.get('horizon')} 个交易日")
+    elif args.cmd == "cancel":
+        try:
+            r = cancel(args.id, reason=args.reason, date_s=args.date)
+        except ValueError as e:
+            print(f"❌ {e}", file=sys.stderr)
+            return 2
+        print(f"已取消 {r['id']}：{r['symbol']} ｜ 原因：{r.get('cancel_reason') or '（未写）'}")
+    elif args.cmd == "track":
+        _pr = None
+        if args.prices:
+            _pr = {}
+            for kv in args.prices.split(","):
+                if "=" in kv:
+                    k, v = kv.split("=", 1)
+                    _pr[k.strip().upper()] = float(v)
+        items = track(prices=_pr)
+        if args.json:
+            print(json.dumps(items, ensure_ascii=False, indent=2))
+        else:
+            print(format_track(items))
 
 
 if __name__ == "__main__":

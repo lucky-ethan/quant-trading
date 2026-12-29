@@ -232,6 +232,10 @@ python3 scripts/journal.py add --symbol NVDA.US --direction long --setup pullbac
 # 从观点卡落库（2026-12-29 新增）：解析 Markdown → decisions.jsonl + cards/ 副本（纯文本，无数据库）
 python3 scripts/journal.py add --from-card ~/work/AI量化/个股分析/nvda-thesis-20261229.md
 
+python3 scripts/journal.py track           # 每天：持有期跟踪（距止损/目标、是否进区间、过几天）
+python3 scripts/journal.py fill <id> --entry 134.5   # 记录实际入场（持有期从入场日起算）
+python3 scripts/journal.py cancel <id> --reason "未回踩"   # 放弃（不进统计）
+
 python3 scripts/journal.py list --open     # 未对账
 python3 scripts/journal.py review          # 到期自动对账：收益/相对 SPY 超额/止损·目标·时间 归因
 python3 scripts/journal.py stats           # 按 setup 汇总胜率/平均收益/超额 + Brier（主观胜率校准）

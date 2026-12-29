@@ -353,6 +353,8 @@ python3 quant-history/scripts/journal.py report                                 
 - 对账时用**主观胜率**算 **Brier**（`mean((p − 实际)^2)`，0.25 ≈ 无信息，越低越准）——你的「概率感觉」准不准，第一次有了数
 - 规则：单票观点 **≤1% 仓位**；要 >1% 必须走 ✅ 统计证据或完整报告 32 项校验
 - 规范：[`quant-workflow/references/thesis-card.md`](quant-workflow/references/thesis-card.md) ｜ 示例：[`examples/nvda-thesis-20261229.md`](examples/nvda-thesis-20261229.md)（校验 100/100）
+- **每天照着做**：[`operating-manual.md`](quant-workflow/references/operating-manual.md)（时间轴 / 3 张表 / 一票否决 / fill·cancel·track）
+- **今天能用哪把锤子**：[`playbook.md`](quant-workflow/references/playbook.md)（允许 / 禁用 / 0 仓观察）
 
 ### 四个无 key 补充数据源（2026-12-29 新增）
 
