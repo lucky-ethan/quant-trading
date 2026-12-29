@@ -171,11 +171,34 @@ def momentum_study(symbols: list[str], provider, top_n: int = 3,
     px1 = p.ffill().iloc[-1].reindex(px0.index)
     ew_total = round(float((px1 / px0 - 1).mean() * 100), 1)
 
+    # 输入快照指纹 + 窗口稳健性（2026-12-30：复现性）
+    # 1000 根日线是滚动窗口：每天跑起点都不同。固定日历锚之后结果只应因「少掉最早几笔」而小幅变化，
+    # 把偏移 0/5/10/15 根的 CAGR/Sharpe 列出来，一眼看出结论是否依赖窗口。
+    import hashlib
+    data_hash = hashlib.sha1(p.round(4).to_csv().encode()).hexdigest()[:12]
+    robust = []
+    for k in (0, 5, 10, 15):
+        sub = p.iloc[k:]
+        if len(sub) < 260:
+            continue
+        rr = bs.rotation(sub, lookback=lookback, top_n=top_n, rebalance_days=rebalance_days,
+                         capital=100_000, cost_bp=eff_cost, ma_filter=200)
+        if "error" in rr:
+            continue
+        robust.append({"offset": k, "start": str(sub.index[0])[:10],
+                       "cagr_pct": rr["metrics"].get("cagr_pct"),
+                       "sharpe": rr["metrics"].get("sharpe"),
+                       "max_drawdown_pct": rr["metrics"].get("max_drawdown_pct")})
+
     return {
         "metrics": r["metrics"],
         "by_year": yr,
         "trades_summary": _summ([t["ret_pct"] for t in tr]),
         "rebalances": r.get("rebalances", 0),
+        "schedule": r.get("schedule"),
+        "window": {"start": str(p.index[0])[:10], "end": str(p.index[-1])[:10], "bars": int(len(p))},
+        "data_hash": data_hash,
+        "robustness": robust,
         "benchmark": {"equal_weight_buyhold_pct": ew_total,
                       "start": str(p.index[0])[:10], "end": str(p.index[-1])[:10]},
         "assumptions": {"lookback": lookback, "top_n": top_n, "rebalance_days": rebalance_days,
@@ -224,6 +247,15 @@ def render(res: dict) -> str:
         L.append(f"基准：等权买入持有 {bm.get('equal_weight_buyhold_pct')}%（{bm.get('start')} → {bm.get('end')}）；"
                  f"成本口径：每边 {asm.get('cost_bp_each_side')}bp（含 ATR 滑点 {asm.get('slip_bp_each_side')}bp，"
                  f"池均 ATR {asm.get('avg_atr_pct')}%）")
+        w = m.get("window") or {}
+        L.append(f"调仓日程：{m.get('schedule')} ｜ 数据窗口 {w.get('start')} → {w.get('end')}（{w.get('bars')} 根）"
+                 f" ｜ 面板指纹 `{m.get('data_hash')}`")
+        rb = m.get("robustness") or []
+        if rb:
+            cg = [x["cagr_pct"] for x in rb if x.get("cagr_pct") is not None]
+            sh = [x["sharpe"] for x in rb if x.get("sharpe") is not None]
+            L.append(f"窗口稳健性（起点后移 {', '.join(str(x['offset']) for x in rb)} 根）："
+                     f"年化 {min(cg):.2f}%–{max(cg):.2f}% ｜ Sharpe {min(sh):.2f}–{max(sh):.2f}")
         L.append("")
 
     # 门槛：胜率门槛只适用于均值回归；趋势类看期望/盈亏比/分年
@@ -246,9 +278,10 @@ def render(res: dict) -> str:
                  f"vs 买入持有均值 {t.get('buyhold_mean_pct')}%")
     if m and "metrics" in m:
         mm = m["metrics"]
+        _bm = (m.get("benchmark") or {}).get("equal_weight_buyhold_pct")
         L.append(f"- 动量轮动：年化 {mm.get('cagr_pct')}% ｜ PF {mm.get('profit_factor')} ｜ "
                  f"Sharpe {mm.get('sharpe')} ｜ 最大回撤 {mm.get('max_drawdown_pct')}% ｜ "
-                 f"4 年收益 {mm.get('total_return_pct')}%（同期 SPY +99.8%、11 只等权持有 +477.8%）")
+                 f"区间收益 {mm.get('total_return_pct')}%（同期等权买入持有 {_bm}%）")
     L += ["", "> 趋势系统的低胜率是**结构性的**（靠大盈利笔覆盖多次小亏），不能用 55% 胜率去卡它；"
           "反之，均值回归系统才看胜率。", ""]
     return "\n".join(L)

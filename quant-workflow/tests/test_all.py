@@ -1561,5 +1561,26 @@ try:
 finally:
     _jour.journal_path, _jour.journal_dir = _jp6, _jd6
 
+# ═══════════════════════════════════════════════════════════════════════
+# 第 3 批：动量轮动「调仓相位」修复（2026-12-30）
+# ═══════════════════════════════════════════════════════════════════════
+import backtest_strategies as _bsr
+
+_rng = np.random.default_rng(7)
+_dates = pd.bdate_range("2023-01-02", periods=320)
+_panel = pd.DataFrame({s: 100 * np.cumprod(1 + _rng.normal(0.0006, 0.012, len(_dates)))
+                       for s in ("AAA", "BBB", "CCC", "DDD")}, index=_dates)
+_rf0 = _bsr.rotation(_panel, lookback=5, top_n=2, rebalance_days=21, cost_bp=10, ma_filter=50)
+_rf1 = _bsr.rotation(_panel.iloc[1:], lookback=5, top_n=2, rebalance_days=21, cost_bp=10, ma_filter=50)
+check("rotation: 默认固定日历锚", "fixed-calendar" in _rf0["schedule"])
+check("rotation: 固定锚下窗口平移 1 根 → 逐笔交易相同",
+      len(_rf0["trades"]) >= 3 and _rf0["trades"] == _rf1["trades"])
+_lg0 = _bsr.rotation(_panel, lookback=5, top_n=2, rebalance_days=21, cost_bp=10, ma_filter=50, anchor=None)
+_lg1 = _bsr.rotation(_panel.iloc[1:], lookback=5, top_n=2, rebalance_days=21, cost_bp=10, ma_filter=50, anchor=None)
+check("rotation: 旧窗口锚对起点敏感（相位漂移可复现）",
+      "legacy" in _lg0["schedule"]
+      and abs(_lg0["metrics"]["cagr_pct"] - _lg1["metrics"]["cagr_pct"]) > 1.0,
+      f"{_lg0['metrics']['cagr_pct']} vs {_lg1['metrics']['cagr_pct']}")
+
 print(f"\n结果：{PASS} 通过 / {FAIL} 失败")
 sys.exit(1 if FAIL else 0)

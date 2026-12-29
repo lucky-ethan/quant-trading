@@ -27,12 +27,20 @@ import indicators as ind
 
 def rotation(panel: pd.DataFrame, lookback: int = 20, top_n: int = 3,
              rebalance_days: int = 21, capital: float = 100_000,
-             cost_bp: float = 5.0, ma_filter: int = 200) -> dict:
+             cost_bp: float = 5.0, ma_filter: int = 200,
+             anchor: str | None = "2000-01-03") -> dict:
     """截面动量轮动回测。
 
     panel: 行=日期，列=代码，值=收盘价（已对齐）
     规则：每 rebalance_days 调仓；选 lookback 日涨幅前 top_n，且价格在 MA200 上方；
           等权持有；掉出名单即卖出。
+
+    调仓日程（2026-12-30 修复 · 复现性）：
+      anchor 给日期字符串（默认 "2000-01-03"）→ **固定日历锚**：按全市场工作日计数
+        `busday_count(anchor, dt) % rebalance_days` 调仓，相位与数据窗口起点无关。
+      旧行为（anchor=None）：以 panel 起点 + warmup 为第 0 根，每 rebalance_days 根调一次。
+        快照是 1000 根滚动窗口时，窗口起点每天滑 1 根 → 整个调仓日程换相位 →
+        同池同参数下 sector 年化在 1.9%–10.7% 漂移（1.82% 与 7.22% 只是两组相位，非数据修订）。
     """
     panel = panel.sort_index().ffill().dropna(how="all")
     if len(panel) < max(lookback + 1, ma_filter or 0) + rebalance_days:
@@ -46,12 +54,19 @@ def rotation(panel: pd.DataFrame, lookback: int = 20, top_n: int = 3,
     trades: list[dict] = []
     equity: list[float] = []
     last_reb = -10**9
+    n_reb = 0
     warmup = max(lookback + 1, ma_filter or 0)
 
     for i, dt in enumerate(dates):
         px = panel.loc[dt].dropna()
 
-        if i >= warmup and (i - last_reb) >= rebalance_days:
+        if anchor:
+            phase = int(np.busday_count(anchor, pd.Timestamp(dt).date().isoformat())) % rebalance_days
+            do_reb = (i >= warmup) and (phase == 0)
+        else:
+            do_reb = (i >= warmup) and ((i - last_reb) >= rebalance_days)
+
+        if do_reb:
             hist = panel.iloc[: i + 1]
             score = (hist.iloc[-1] / hist.iloc[-1 - lookback] - 1).dropna()
             if ma_filter and len(hist) >= ma_filter:
@@ -99,6 +114,7 @@ def rotation(panel: pd.DataFrame, lookback: int = 20, top_n: int = 3,
                 shares[s] = new
 
             last_reb = i
+            n_reb += 1
 
         equity.append(cash + sum(sh * px.get(s, 0.0) for s, sh in shares.items() if s in px.index))
 
@@ -120,7 +136,9 @@ def rotation(panel: pd.DataFrame, lookback: int = 20, top_n: int = 3,
 
     eq = pd.Series(equity, index=dates)
     return {"metrics": bt._metrics(eq, trades, capital), "equity": eq,
-            "trades": trades, "rebalances": int((len(dates) - warmup) / rebalance_days)}
+            "trades": trades, "rebalances": n_reb,
+            "schedule": (f"fixed-calendar anchor={anchor} every {rebalance_days} busdays"
+                         if anchor else f"window-start every {rebalance_days} bars (legacy)")}
 
 
 # ---------------------------------------------------------------- 网格
