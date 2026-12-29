@@ -341,8 +341,10 @@ def validate_card(text: str) -> dict:
 THESIS_SECTIONS = {
     "一句话观点": "明确方向（做多/做空/观望等待），不骑墙",
     "分歧点": "市场共识是什么 / 我的不同是什么",
+    "最强反方": "如果我看错，最可能错在哪（必须含数字）",
     "催化剂与时间窗": "能验证观点的事件 + 日期或时间跨度",
     "赔率与仓位": "入场 / 止损 / 目标 / 盈亏比 / 主观胜率 / 仓位（观点仓 ≤1%）",
+    "期权隐含与估值锚": "ATM IV → 1σ 区间 vs 止损/目标；forward P/E（现价 ÷ 一致预期 EPS）",
     "证伪条件": "可量测的失效阈值（必须含数字）",
     "跟踪点": "之后每天/每周要盯什么",
 }
@@ -351,7 +353,7 @@ THESIS_SECTIONS = {
 def validate_thesis(text: str) -> dict:
     """观点卡校验（--profile thesis，2026-12-29 新增）
 
-    观点卡 = 对外给「实质意见」时的第一屏：有立场、有分歧点、有赔率、有证伪、有有效期。
+    观点卡 = 对外给「实质意见」时的第一屏：有立场、有分歧点、有最强反方、有赔率（含期权隐含与估值锚）、有证伪、有有效期。
     和完整报告的差别：报告是「体检」，观点卡是「下注理由」；
     单票观点不是统计证据（n=1），所以它走 ⚠️ 观点轨道：仓位 ≤1% + 必须落 journal 对账。
     """
@@ -409,6 +411,24 @@ def validate_thesis(text: str) -> dict:
     tr = body("跟踪点")
     add("跟踪点可执行", len(tr.strip()) >= 8 and _has_number(tr),
         "含日期/价位" if (len(tr.strip()) >= 8 and _has_number(tr)) else "缺可跟踪的价位/日期")
+
+    # 最强反方（2026-12-30 新增）：先写清自己最可能怎么错，再写为什么我对
+    bear = body("最强反方")
+    bear_ok = len(bear.strip()) >= 15 and _has_number(bear)
+    add("最强反方有数字", bear_ok,
+        "含数字的反方论证" if bear_ok else "缺最强反方或没有数字（反方不能是稻草人）")
+
+    # 期权隐含 & 估值锚（2026-12-30 新增）：赔率不再只看技术位，要跟市场定价和盈利锚对照
+    ib = body("期权隐含")
+    has_iv = bool(re.search(r"IV|隐含波动", ib)) and _has_number(ib)
+    add("期权隐含含 IV", has_iv, "含 ATM IV 数字" if has_iv else "缺 ATM IV（%）数字")
+    has_sig = bool(re.search(r"1\s*σ|1σ|1\s*倍?标准差|expected\s*move|期望波动", ib, re.I)) and _has_number(ib)
+    add("期权隐含含 1σ 区间", has_sig,
+        "含 1σ 区间" if has_sig else "缺 1σ / 期望波动区间（IV×√T×价格）")
+    cmp_ok = ("止损" in ib) and ("目标" in ib)
+    add("隐含对照止损/目标", cmp_ok, "有对照" if cmp_ok else "要写明止损/目标相对 1σ 的位置")
+    fpe = bool(re.search(r"(forward|前瞻|预期|远期)\s*P/?E", ib, re.I)) and _has_number(ib)
+    add("forward P/E 锚", fpe, "含 forward P/E 数字" if fpe else "缺 forward P/E（现价 ÷ 一致预期 EPS）")
 
     db = body("数据边界")
     n_rows = db.count("|")

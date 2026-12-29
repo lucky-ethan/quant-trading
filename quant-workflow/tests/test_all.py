@@ -901,6 +901,20 @@ check("观点卡骑墙被拒",
           "综合来看需要关注，谨慎为主。"))["passed"] is False)
 check("观点卡缺共识被拒",
       _vr.validate_thesis(_tc.replace("共识", "市场看法"))["passed"] is False)
+# 2026-12-30 新增：最强反方 + 期权隐含与估值锚
+import re as _re
+check("观点卡缺最强反方被拒",
+      _vr.validate_thesis(_tc.replace("## 最强反方", "## 备注"))["passed"] is False)
+_weak_bear = _re.sub(r"## 最强反方.*?(?=## 催化剂与时间窗)",
+                     "## 最强反方\n\n估值太贵，可能下跌。\n\n", _tc, flags=_re.S)
+check("最强反方无数字被拒", _vr.validate_thesis(_weak_bear)["passed"] is False)
+check("观点卡缺期权隐含块被拒",
+      _vr.validate_thesis(_tc.replace("## 期权隐含与估值锚", "## 其他"))["passed"] is False)
+_no_sig = _tc.replace("1σ", "波动")
+check("期权隐含缺 1σ 被拒", _vr.validate_thesis(_no_sig)["passed"] is False)
+_no_fpe = _tc.replace("forward P/E ≈ 14.7（现价 141.83 ÷ FY 一致预期 EPS 9.65）vs PE(TTM) 15.0；90 天前一致预期 9.31 对应 15.2 倍 → **EPS 上修使前瞻 PE 从 15.2 降到 14.7**（盈利锚在上移）",
+                      "估值不高，PE(TTM) 15.0。")
+check("缺 forward P/E 锚被拒", _vr.validate_thesis(_no_fpe)["passed"] is False)
 
 # journal：记一笔 + 统计（用临时目录，不碰真实日志）
 import importlib.util as _ilu

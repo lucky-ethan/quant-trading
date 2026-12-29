@@ -332,15 +332,17 @@ python3 quant-core/scripts/finnhub_client.py earnings NVDA
 
 ## 一句话观点        ← 有方向：做多 / 做空 / 观望等某个条件（禁止「需关注」「视情况」）
 ## 分歧点            ← 共识是什么 vs 我的不同是什么
+## 最强反方          ← 如果我看错最可能错在哪（必须带数字）
 ## 催化剂与时间窗    ← 带日期的事件
 ## 赔率与仓位        ← 入场 / 止损 / 目标 / 盈亏比 / 主观胜率 / 仓位（≤1%）
+## 期权隐含与估值锚  ← ATM IV → 1σ 区间 vs 止损/目标；forward P/E（现价 ÷ 一致预期 EPS）
 ## 证伪条件          ← 含数字阈值
 ## 跟踪点            ← 每天/每周盯什么
 ## 数据边界          ← 表格 + 承认缺失
 ```
 
 ```bash
-python3 quant-workflow/scripts/validate_report.py card.md --profile thesis        # 校验（24 项）
+python3 quant-workflow/scripts/validate_report.py card.md --profile thesis        # 校验（31 项）
 python3 quant-history/scripts/journal.py add --from-card card.md                   # 落库（纯文本）
 python3 quant-history/scripts/journal.py review                                    # 到期拉真实行情对账
 python3 quant-history/scripts/journal.py stats                                     # 胜率 / 平均 / 超额 / Brier
