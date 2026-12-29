@@ -10,7 +10,8 @@
     python3 validate_report.py report.md
     python3 validate_report.py report.md --json
 
-被校验的结构见 references/output-template.md。
+被校验的结构见 references/output-template.md（完整报告）、
+references/thesis-card.md（观点卡，--profile thesis）。
 """
 
 from __future__ import annotations
@@ -40,7 +41,9 @@ FORBIDDEN_PHRASES = [
     "根据经验", "一般来说", "通常情况", "通常来说",
     "市场普遍认为", "大家认为", "业内认为",
     "主力吸筹", "主力建仓", "机构在吸筹", "机构建仓",
-    "大概率上涨", "大概率下跌", "有望", "或将",
+    # 2026-12-29：去掉「大概率上涨/大概率下跌/有望/或将」——
+    # 观点卡要求「敢下判断 + 给概率」，这类方向性词不再判违规；
+    # 无依据的含糊表述改由「主观胜率/赔率必须给数」来卡。
     "不言而喻", "显而易见", "众所周知",
 ]
 
@@ -335,12 +338,105 @@ def validate_card(text: str) -> dict:
     }
 
 
+THESIS_SECTIONS = {
+    "一句话观点": "明确方向（做多/做空/观望等待），不骑墙",
+    "分歧点": "市场共识是什么 / 我的不同是什么",
+    "催化剂与时间窗": "能验证观点的事件 + 日期或时间跨度",
+    "赔率与仓位": "入场 / 止损 / 目标 / 盈亏比 / 主观胜率 / 仓位（观点仓 ≤1%）",
+    "证伪条件": "可量测的失效阈值（必须含数字）",
+    "跟踪点": "之后每天/每周要盯什么",
+}
+
+
+def validate_thesis(text: str) -> dict:
+    """观点卡校验（--profile thesis，2026-12-29 新增）
+
+    观点卡 = 对外给「实质意见」时的第一屏：有立场、有分歧点、有赔率、有证伪、有有效期。
+    和完整报告的差别：报告是「体检」，观点卡是「下注理由」；
+    单票观点不是统计证据（n=1），所以它走 ⚠️ 观点轨道：仓位 ≤1% + 必须落 journal 对账。
+    """
+    secs = _split_sections(text)
+    checks = []
+
+    def add(name, passed, detail):
+        checks.append({"item": name, "passed": bool(passed), "detail": detail, "weight": 1})
+
+    add("带置信度标记", bool(re.search(r"置信度.{0,6}(⚠️|❓|✅|初步|假设|稳健)", text)),
+        "有 ⚠️/❓/✅ 标记" if re.search(r"置信度.{0,6}(⚠️|❓|✅|初步|假设|稳健)", text) else "缺「置信度：⚠️ 初步」这类标记")
+    add("有有效期", bool(re.search(r"有效期.{0,12}(\d+\s*个?\s*(交易日|日|周|月|天)|财报|到期)", text)),
+        "含时间跨度" if re.search(r"有效期", text) else "缺「有效期：N 个交易日」")
+
+    for name, desc in THESIS_SECTIONS.items():
+        add(f"章节「{name}」", any(name in k for k in secs), desc if any(name in k for k in secs) else f"缺失：{desc}")
+    add("章节「数据边界」", any("数据边界" in k for k in secs), "必填" if any("数据边界" in k for k in secs) else "缺失")
+
+    def body(name):
+        key = next((k for k in secs if name in k), None)
+        return secs.get(key, "") if key else ""
+
+    # 观点必须给方向，不能骑墙
+    view = body("一句话观点")
+    vague = [w for w in ("需关注", "谨慎", "视情况", "综合来看", "有待观察") if w in view]
+    has_dir = bool(re.search(r"做多|做空|看多|看空|买|卖|持有|空仓|观望|不追|等回踩|做空|加仓|减仓", view))
+    add("观点明确（有方向）", len(view.strip()) >= 10 and has_dir and not vague,
+        "有方向" if (has_dir and not vague) else ("有骑墙词：" + "、".join(vague) if vague else "无方向词或过短"))
+
+    # 分歧点：必须同时写共识与自己的不同
+    dv = body("分歧点")
+    add("分歧点写了共识", ("共识" in dv), "含「共识」" if "共识" in dv else "缺市场共识是什么")
+    add("分歧点写了我的不同", bool(re.search(r"我的不同|不同|差异|我认为|反共识", dv)),
+        "有我的不同" if re.search(r"我的不同|不同|差异|我认为|反共识", dv) else "缺「我的不同」（只有共识=没有观点）")
+
+    add("催化剂带时间", _has_number(body("催化剂")), "含日期/时间数字" if _has_number(body("催化剂")) else "催化剂没有日期或数字")
+
+    # 赔率与仓位：数字 + 四项必填 + 观点仓 ≤1%
+    odd = body("赔率与仓位")
+    for nm, pat in (("止损", r"止损"), ("目标", r"目标"), ("盈亏比/赔率", r"盈亏比|赔率|\d+\s*R"), ("胜率/概率", r"胜率|概率")):
+        add(f"赔率-{nm}", bool(re.search(pat, odd)), "有" if re.search(pat, odd) else f"缺{nm}")
+    add("赔率含数字", _has_number(odd), "含数字" if _has_number(odd) else "没有任何数字")
+    pm = re.search(r"仓位[^\n]{0,24}?(\d+(?:\.\d+)?)\s*%", odd)
+    if pm:
+        pv = float(pm.group(1))
+        ok = pv <= 1.0
+        add("观点仓 ≤1%", ok, f"仓位 {pv}%" + ("（符合观点仓上限）" if ok else "（超过 1%：单票观点不是统计证据，最多 1% 试仓）"))
+    else:
+        add("观点仓 ≤1%", False, "赔率与仓位段未写「仓位：≤1%」")
+
+    inv = body("证伪条件")
+    add("证伪可量测", len(inv.strip()) >= 10 and _has_number(inv),
+        "含阈值数字" if (len(inv.strip()) >= 10 and _has_number(inv)) else "证伪条件缺数字或过短")
+
+    tr = body("跟踪点")
+    add("跟踪点可执行", len(tr.strip()) >= 8 and _has_number(tr),
+        "含日期/价位" if (len(tr.strip()) >= 8 and _has_number(tr)) else "缺可跟踪的价位/日期")
+
+    db = body("数据边界")
+    n_rows = db.count("|")
+    has_gap = ("❌" in db) or ("⚠️" in db) or ("无" in db) or ("不可用" in db) or ("不可得" in db)
+    add("数据边界展开", n_rows >= 6, f"{n_rows} 个表格分隔符")
+    add("承认数据缺失", has_gap, "有缺失标注" if has_gap else "全是 ✅，未承认任何缺失")
+
+    hits = [w for w in FORBIDDEN_PHRASES if w in text]
+    add("无依据表述", len(hits) == 0, "无" if not hits else f"出现禁用短语：{'、'.join(hits[:4])}")
+
+    failed = [c for c in checks if not c["passed"]]
+    total = len(checks)
+    return {
+        "passed": not failed,
+        "score": round((total - len(failed)) / total * 100) if total else 0,
+        "total": total,
+        "failed": len(failed),
+        "checks": checks,
+        "suggestions": [f"补：{c['item']}（{c['detail']}）" for c in failed],
+    }
+
+
 def main():
     ap = argparse.ArgumentParser(description="分析报告结构与质量校验")
     ap.add_argument("report", help="报告文件路径（Markdown）")
     ap.add_argument("--json", action="store_true", help="输出 JSON")
-    ap.add_argument("--profile", default="full", choices=["full", "card"],
-                    help="full=完整报告（默认）；card=短线决策卡（轻量字段校验）")
+    ap.add_argument("--profile", default="full", choices=["full", "card", "thesis"],
+                    help="full=完整报告（默认）；card=短线决策卡；thesis=观点卡（实质意见第一屏）")
     a = ap.parse_args()
 
     p = Path(a.report)
@@ -349,7 +445,8 @@ def main():
         return 2
 
     text = p.read_text(encoding="utf-8")
-    r = validate_card(text) if a.profile == "card" else validate(text)
+    r = (validate_card(text) if a.profile == "card"
+         else validate_thesis(text) if a.profile == "thesis" else validate(text))
     if a.json:
         print(json.dumps(r, ensure_ascii=False, indent=2))
     else:

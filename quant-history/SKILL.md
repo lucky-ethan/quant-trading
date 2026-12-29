@@ -126,7 +126,7 @@ python3 lesson.py verify L001 --result hit --note "已验证：MU继续下跌"
 ├── lessons/         经验条目（index.json + 每条一个 MD）
 ├── strategy-runs/   策略版本记录（预留）
 ├── comparisons/     对比报告存档
-└── journal/         决策日志（每笔判断 + 到期对账）
+└── journal/         决策日志（每笔判断 + 到期对账 + cards/ 观点卡副本）
 ```
 
 改 `config/paths.json` 的 `root` 可换位置（如 iCloud 同步目录）。
@@ -229,10 +229,17 @@ python3 scripts/journal.py add --symbol NVDA.US --direction long --setup pullbac
     --horizon 3 --entry 141.22 --stop 127.07 --target 155.37 \
     --thesis "RSI2 超卖" --invalidation "收盘跌破 130.4"
 
+# 从观点卡落库（2026-12-29 新增）：解析 Markdown → decisions.jsonl + cards/ 副本（纯文本，无数据库）
+python3 scripts/journal.py add --from-card ~/work/AI量化/个股分析/nvda-thesis-20261229.md
+
 python3 scripts/journal.py list --open     # 未对账
-python3 scripts/journal.py review          # 到期自动对账：收益/相对 SPY 超额/是否触止损
-python3 scripts/journal.py stats           # 按 setup 汇总胜率/平均收益
+python3 scripts/journal.py review          # 到期自动对账：收益/相对 SPY 超额/止损·目标·时间 归因
+python3 scripts/journal.py stats           # 按 setup 汇总胜率/平均收益/超额 + Brier（主观胜率校准）
 ```
+
+记录字段除既有字段外还存：`consensus`（分歧点）/ `catalyst`（催化剂）/ `probability`（主观胜率，0–1）/
+`odds` / `position_pct`（仓位%）/ `confidence`（⚠️ 初步）/ `card_path`（卡片副本路径）。
+`Brier = mean((主观胜率 − 实际输赢)^2)`，0.25 ≈ 无信息，越低说明判断的概率越准。
 
 与 `lesson.py` 的区别：`lesson` 是提炼出的规律，`journal` 是一笔笔原始判断。
 没有 journal，AI 只会「每次都说得有道理」而不知道自己错在哪。

@@ -289,6 +289,27 @@ python3 ../../quant-core/scripts/finnhub_client.py earnings NVDA            # �
 写进报告：`## 预期与筹码`（必填，含数字；写到内部人必须区分买入/卖出）。
 `validate_report.py` 会卡：缺章节 / 无事实数据 / 内部人不分买卖。
 
+## ①e 观点卡（thesis-card.md，2026-12-29 新增）
+
+**什么时候用**：用户要「实质意见 / 能不能买 / 给个方案」→ 第一屏先出**观点卡**（一屏），完整报告作为附件。
+体检报告回答「有没有雷」，观点卡回答「**为什么现在下注、赔率多少、错了怎么办**」。
+
+```bash
+# 1) 写卡（格式见 references/thesis-card.md；示例 examples/nvda-thesis-20261229.md）
+python3 ../../quant-workflow/scripts/validate_report.py ~/work/AI量化/个股分析/nvda-thesis-20261229.md --profile thesis
+# 2) 落库：解析观点卡 → decisions.jsonl + 卡片副本 journal/cards/（纯文本，无数据库）
+python3 ../../quant-history/scripts/journal.py add --from-card ~/work/AI量化/个股分析/nvda-thesis-20261229.md
+# 3) 到期对账 + 归因（胜率 / 平均收益 / 超额 / Brier 概率校准）
+python3 ../../quant-history/scripts/journal.py review
+python3 ../../quant-history/scripts/journal.py stats
+```
+
+硬规则：
+1. 一屏写清：**一句话观点（有方向）→ 分歧点（共识 vs 我的不同）→ 催化剂与时间窗 → 赔率与仓位 → 证伪条件 → 跟踪点 → 数据边界**
+2. **单票观点不是统计证据**：置信度标 ⚠️ 观点，**仓位 ≤1%（观点仓）**；要 >1% 必须走 ✅ 证据或完整报告正常流程
+3. 主观胜率必须给数（先验），到期由 `journal.py review` 用真实行情打分，`stats` 算 **Brier** 看你的概率准不准
+4. 没观点就写「不做，等 X 条件」——也是合规观点卡；**禁止**「需关注 / 视情况」
+
 ## ② 判市况（Regime）
 
 **决定今天该用哪把锤子。这是整套体系里最重要的一步。**

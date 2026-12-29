@@ -4,6 +4,9 @@
 >
 > 2026-12-29 起新增必填章节 **`## 预期与筹码`**（卖方预期迁移 / 内部人 P·S 交易 / 财报 surprise，数据来自 `expectation.py` + Finnhub 免费档；数据不可得时写明原因即可）。
 > **不合格的输出不要交付。**
+>
+> **要对外给「实质意见」（能不能买 / 给个方案）→ 第一屏用观点卡**：`references/thesis-card.md`（一屏：一句话观点 / 分歧点 / 催化剂 / 赔率与仓位 / 证伪 / 跟踪点 / 数据边界），
+> 校验 `validate_report.py card.md --profile thesis`，落库 `journal.py add --from-card card.md`；本模板的完整报告是体检与附件。
 
 ## 为什么强制
 

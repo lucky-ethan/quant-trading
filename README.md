@@ -320,6 +320,36 @@ python3 quant-core/scripts/finnhub_client.py earnings NVDA
 ③ 报价/K 线/资金流仍以 Longbridge 为准，冲突时信 Longbridge；④ 分析师评级是**按月快照（滞后确认）**，内部人含机械交易且 Form 4 有申报滞后，财报会计口径 Finnhub 未声明（通常非 GAAP）；
 ⑤ 脚本链路只接了 rec / insider / earnings / company（新闻仍走 Longbridge + `news_audit`，未接 Finnhub news）。
 
+### 观点卡：从「体检」到「下注理由」（2026-12-29 新增）
+
+之前的输出契约有一个死结：证据台账只有 ✅ 才能开仓，而 ✅ 是 0 条 → 每只票的答案都是「观望 / 数据不足」。
+观点卡把「**单票观点**（n=1，⚠️ 轨道，≤1% 观点仓）」和「**统计证据**（✅ 台账，正常仓位）」分成两条轨道：
+
+```markdown
+# 观点卡 · NVDA.US · 2026-12-29
+> 观点类型：单票叙事（thesis）｜置信度：⚠️ 初步｜仓位权限：≤1%（观点仓）｜有效期：10 个交易日
+
+## 一句话观点        ← 有方向：做多 / 做空 / 观望等某个条件（禁止「需关注」「视情况」）
+## 分歧点            ← 共识是什么 vs 我的不同是什么
+## 催化剂与时间窗    ← 带日期的事件
+## 赔率与仓位        ← 入场 / 止损 / 目标 / 盈亏比 / 主观胜率 / 仓位（≤1%）
+## 证伪条件          ← 含数字阈值
+## 跟踪点            ← 每天/每周盯什么
+## 数据边界          ← 表格 + 承认缺失
+```
+
+```bash
+python3 quant-workflow/scripts/validate_report.py card.md --profile thesis        # 校验（24 项）
+python3 quant-history/scripts/journal.py add --from-card card.md                   # 落库（纯文本）
+python3 quant-history/scripts/journal.py review                                    # 到期拉真实行情对账
+python3 quant-history/scripts/journal.py stats                                     # 胜率 / 平均 / 超额 / Brier
+```
+
+- **不需要数据库**：记录追加到 `~/work/AI量化/历史借鉴/journal/decisions.jsonl`，观点卡原文副本存 `journal/cards/<id>_<SYMBOL>.md`；能 grep、能 git、能手改
+- 对账时用**主观胜率**算 **Brier**（`mean((p − 实际)^2)`，0.25 ≈ 无信息，越低越准）——你的「概率感觉」准不准，第一次有了数
+- 规则：单票观点 **≤1% 仓位**；要 >1% 必须走 ✅ 统计证据或完整报告 32 项校验
+- 规范：[`quant-workflow/references/thesis-card.md`](quant-workflow/references/thesis-card.md) ｜ 示例：[`examples/nvda-thesis-20261229.md`](examples/nvda-thesis-20261229.md)（校验 100/100）
+
 ### 三个无 key 补充数据源（2026-12-29 新增）
 
 补上「无 OPRA」「没有宏观序列」「没有申报原文」三个长期缺口，全部免费、不需要 API key：

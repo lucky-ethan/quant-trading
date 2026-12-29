@@ -883,6 +883,25 @@ check("决策卡完整通过", _vr.validate_card(_good_card)["passed"] is True)
 check("决策卡缺止损被拒", _vr.validate_card(_good_card.replace("- 止损：127.07（收盘 − 1.5×ATR）\n", ""))["passed"] is False)
 check("决策卡含糊词被拒", _vr.validate_card(_good_card + "\n感觉可能差不多")["passed"] is False)
 
+# 观点卡校验（--profile thesis，2026-12-29 新增）
+_tc_path = _SKILL.parent / "examples" / "nvda-thesis-20261229.md"
+_tc = _tc_path.read_text(encoding="utf-8")
+check("观点卡示例通过校验", _vr.validate_thesis(_tc)["passed"] is True)
+check("观点卡缺分歧点被拒",
+      _vr.validate_thesis(_tc.replace("## 分歧点（共识 vs 我的不同）", "## 其他"))["passed"] is False)
+check("观点卡仓位>1%被拒",
+      _vr.validate_thesis(_tc.replace("- 仓位：≤1%（观点仓）", "- 仓位：5%（重仓）"))["passed"] is False)
+check("观点卡证伪无数字被拒",
+      _vr.validate_thesis(_tc.replace(
+          "收盘 < 127；或 2027-01 评级 buy 侧再降 ≥ 8 家；或下季营收指引下修——任一出现，观点作废。",
+          "跌破止损就作废。"))["passed"] is False)
+check("观点卡骑墙被拒",
+      _vr.validate_thesis(_tc.replace(
+          "不追高：只在 133–137 缩量企稳时做多，目标 158，收盘跌破 127 认错；触发前保持观望。",
+          "综合来看需要关注，谨慎为主。"))["passed"] is False)
+check("观点卡缺共识被拒",
+      _vr.validate_thesis(_tc.replace("共识", "市场看法"))["passed"] is False)
+
 # journal：记一笔 + 统计（用临时目录，不碰真实日志）
 import importlib.util as _ilu
 _hspec = _ilu.spec_from_file_location("journal", str(_SKILL.parent / "quant-history" / "scripts" / "journal.py"))
@@ -898,6 +917,51 @@ try:
     check("journal list 读取", len(_jour._load()) == 1)
 finally:
     _jour.journal_path, _jour.journal_dir = _ojp, _ojd
+
+# 观点卡落库（from-card → JSONL + 卡片副本）+ 概率校准 Brier（2026-12-29 新增）
+_td2 = Path(_tempfile.mkdtemp())
+_jp2, _jd2 = _jour.journal_path, _jour.journal_dir
+_jour.journal_path = lambda: _td2 / "decisions.jsonl"
+_jour.journal_dir = lambda: _td2
+try:
+    _pc = _jour.parse_card(_tc)
+    check("parse_card：方向/周期/赔率",
+          _pc["direction"] == "long" and _pc["horizon"] == 10 and _pc["entry"] == 133.0
+          and _pc["stop"] == 127.0 and _pc["target"] == 158.0 and _pc["probability"] == 0.45
+          and _pc["position_pct"] == 1.0 and _pc["confidence"].startswith("⚠️"))
+    _rej = False
+    try:
+        _jour.parse_card(_tc.replace("**方向**：观望偏多（等回踩做多）", "**方向**：不做"))
+    except ValueError:
+        _rej = True
+    check("parse_card：不做方向拒收", _rej)
+    _rec2 = _jour.add({**_pc, "card": str(_tc_path)})
+    check("from-card 归档卡片副本",
+          bool(_rec2.get("card_path")) and Path(_rec2["card_path"]).exists()
+          and _rec2["card_path"].endswith(".md"))
+    check("记录含 consensus / catalyst / confidence",
+          "共识" in _rec2["consensus"] and "2027-01" in _rec2["catalyst"]
+          and _rec2["confidence"].startswith("⚠️"))
+    _badp = False
+    try:
+        _jour.add({"symbol": "X.US", "direction": "long", "setup": "thesis",
+                   "horizon": 5, "probability": 1.5})
+    except ValueError:
+        _badp = True
+    check("probability 越界被拒", _badp)
+    _rows2 = _jour._load()
+    _rows2 += [{"id": "R1", "status": "reviewed", "setup": "thesis", "ret_pct": 10.0,
+                "probability": 0.45, "alpha_pct": 8.0},
+               {"id": "R2", "status": "reviewed", "setup": "thesis", "ret_pct": -4.0,
+                "probability": 0.45, "alpha_pct": -3.0}]
+    _jour._save(_rows2)
+    _st = _jour.stats()
+    check("stats 含 __overall__", "__overall__" in _st and _st["__overall__"]["n"] == 2)
+    check("stats 胜率/平均", _st["thesis"]["win_rate"] == 50.0 and _st["thesis"]["avg_ret"] == 3.0)
+    check("stats Brier 计算", _st["thesis"]["brier"] is not None
+          and abs(_st["thesis"]["brier"] - 0.2525) < 0.01)
+finally:
+    _jour.journal_path, _jour.journal_dir = _jp2, _jd2
 
 
 # ── 2026-12-20：新闻审计（news_audit）/ 新闻密度 / narrative 词表 ──

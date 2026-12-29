@@ -147,22 +147,29 @@ python3 -c "import events;print(events.effective_weight('2026-12-11T21:00:00Z'))
 | **短线操作手册**（1–5 日：RSI2 超跌反弹 / 20 日突破 / 缺口统计 / 时间止损） | `references/short-term-playbook.md` |
 | **事件驱动手册**（指数纳入/解禁/舆论炸弹：分层触发 + 15m 确认 + T+2） | `references/event-driven-playbook.md` |
 | **证据台账**（每条规则的状态/样本/结果/复现命令；写计划前先查） | `references/evidence-registry.md` |
+| **观点卡**（实质意见第一屏：一句话观点/分歧点/催化剂/赔率/证伪/跟踪；单票 ⚠️ 轨道 ≤1%） | `references/thesis-card.md` |
 
 ## 输出规范（强制）
 
 **所有面向用户的个股分析，必须按 `references/output-template.md` 的结构输出，并通过校验。**
 
 ```bash
-python3 scripts/validate_report.py report.md
+python3 scripts/validate_report.py report.md                       # 完整报告（32+ 项）
+python3 scripts/validate_report.py card.md --profile thesis        # 观点卡（2026-12-29：给实质意见时先出这张）
+python3 ../quant-history/scripts/journal.py add --from-card card.md  # 观点卡落库（JSONL + cards/ 副本）
 ```
+
+**给「实质意见」时第一屏用观点卡**（`references/thesis-card.md`）：一句话观点 → 分歧点（共识 vs 我的不同）→
+催化剂与时间窗 → 赔率与仓位（**观点仓 ≤1%**）→ 证伪条件 → 跟踪点 → 数据边界；完整报告是体检与附件。
 
 ### 文件命名（强制）
 
 ```
-<symbol>-report-<YYYYMMDD>.md        →  ~/work/AI量化/个股分析/
+<symbol>-report-<YYYYMMDD>.md        →  ~/work/AI量化/个股分析/     # 完整报告（体检）
+<symbol>-thesis-<YYYYMMDD>.md        →  ~/work/AI量化/个股分析/     # 观点卡（下注理由，第一屏）
 ```
 
-例：`nvda-report-20261213.md`。日期用**分析当天**，数据日期写在报告头部。
+例：`nvda-report-20261213.md`、`nvda-thesis-20261229.md`。日期用**分析当天**，数据日期写在报告头部。
 同一标的新分析**覆盖旧文件**，避免看错版本。
 
 ### 六个必填章节

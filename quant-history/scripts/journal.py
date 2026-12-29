@@ -10,22 +10,33 @@ TradingAgents 把它做成 trading_memory.md 的「反思」，AlphaChain 做成
   lesson = 提炼出来的可复用规律（经验）；
   journal = 一笔一笔带时间戳的原始判断，到期自动打胜率。
 
+落库方式（2026-12-29 观点卡）：**纯文本，不需要数据库**——
+  decisions.jsonl 一行一条记录；观点卡原文副本存 journal/cards/<id>_<SYMBOL>.md。
+  journal.py add --from-card card.md   解析观点卡（validate_report --profile thesis 那份）→ 落库
+  记录里额外保存：consensus（分歧点）/ catalyst（催化剂）/ probability（主观胜率）/ odds（盈亏比）
+  / position_pct（仓位%）/ confidence（⚠️/❓/✅）；对账时用 probability 算概率校准（Brier）。
+
 用法：
     # 记一笔（短线/波段都可以）
     python3 journal.py add --symbol NVDA.US --direction long --setup pullback \
         --horizon 5 --entry 141.22 --stop 127.07 --target 155.37 \
         --thesis "两日 +19.4% 后 RSI2 回到 92，等回踩" --invalidation "收盘跌破 130.4"
 
+    # 从观点卡落库（文档 → 日志，自动复制卡片副本）
+    python3 journal.py add --from-card ~/work/AI量化/个股分析/nvda-thesis-20261229.md
+
     python3 journal.py list                 # 全部
     python3 journal.py list --open          # 未对账
     python3 journal.py review               # 对已到期的做对账（拉真实行情）
-    python3 journal.py stats                # 按 setup 汇总胜率/平均收益/超额
+    python3 journal.py stats                # 按 setup 汇总胜率/平均收益/超额/概率校准 Brier
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import re
+import shutil
 import sys
 from datetime import datetime
 from pathlib import Path
@@ -82,6 +93,12 @@ def _save(rows: list[dict]) -> None:
         encoding="utf-8")
 
 
+def cards_dir() -> Path:
+    d = journal_dir() / "cards"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
 def add(rec: dict) -> dict:
     rows = _load()
     now = datetime.now(ZoneInfo("Asia/Shanghai"))
@@ -92,9 +109,100 @@ def add(rec: dict) -> dict:
     for k in ("direction", "setup", "symbol", "horizon"):
         if not rec.get(k):
             raise ValueError(f"缺少必填字段：{k}")
+    p = rec.get("probability")
+    if p is not None:
+        p = float(p)
+        if not (0 < p <= 1):
+            raise ValueError(f"probability 必须在 (0,1]（45% 写 0.45）：{p}")
+        rec["probability"] = round(p, 4)
+    pp = rec.get("position_pct")
+    if pp is not None:
+        pp = float(pp)
+        if not (0 <= pp <= 100):
+            raise ValueError(f"position_pct 应在 0–100：{pp}")
+        rec["position_pct"] = round(pp, 3)
+    # 观点卡原文归档：journal/cards/<id>_<SYMBOL>.md（纯文本，可 grep / git）
+    card = rec.pop("card", None)
+    if card:
+        src = Path(str(card)).expanduser()
+        if not src.exists():
+            raise ValueError(f"找不到观点卡文件：{src}")
+        dest = cards_dir() / f"{rid}_{str(rec['symbol']).replace('.', '_')}.md"
+        shutil.copy2(src, dest)
+        rec["card_path"] = str(dest)
     rows.append(rec)
     _save(rows)
     return rec
+
+
+# ---------------------------------------------------------------- 观点卡解析（落文档 → 落库）
+
+def _sec(text: str, name: str) -> str:
+    """取 `## <name>` 章节正文（到下一个 ## 或文末）。"""
+    m = re.search(rf"^##\s+{re.escape(name)}.*?$(.*?)(?=^##\s|\Z)", text, re.M | re.S)
+    return m.group(1).strip() if m else ""
+
+
+def _num(text: str, pat: str) -> float | None:
+    m = re.search(pat, text)
+    try:
+        return float(m.group(1)) if m else None
+    except (TypeError, ValueError):
+        return None
+
+
+def parse_card(text: str) -> dict:
+    """把一份观点卡（references/thesis-card.md 格式）解析成 journal 记录。
+
+    识别字段：方向 / 周期或有效期 / 入场 / 止损 / 目标 / 盈亏比 / 主观胜率 / 仓位；
+    整段文本写进 thesis（一句话观点）/ consensus（分歧点）/ catalyst（催化剂）/
+    invalidation（证伪条件）。解析不到方向 → ValueError（不做/观察不落库）。
+    """
+    t = text or ""
+    view = _sec(t, "一句话观点")
+    dir_txt = ""
+    m = re.search(r"\*\*方向\*\*[：:]\s*([^\n]+)", t)
+    if m:
+        dir_txt = m.group(1)
+    else:
+        dir_txt = view.split("\n")[0] if view else ""
+    if "做空" in dir_txt or "看空" in dir_txt or "偏空" in dir_txt:
+        direction = "short"
+    elif "做多" in dir_txt or "看多" in dir_txt or "偏多" in dir_txt:
+        direction = "long"
+    elif "不做" in dir_txt or "空仓" in dir_txt:
+        raise ValueError("观点是「不做/空仓」，无需落库（写入 lesson 或留日报即可）")
+    else:
+        raise ValueError(f"解析不到方向（做多/做空/观望偏多…）：{dir_txt[:40]!r}")
+
+    sym_m = re.search(r"([A-Za-z0-9.\-]+\.(?:US|HK|SH|SZ))", t.split("\n")[0])
+    symbol = sym_m.group(1).upper() if sym_m else ""
+    if not symbol:
+        raise ValueError("观点卡标题里找不到标的代码（如 # 观点卡 · NVDA.US · 2026-12-29）")
+
+    horizon = _num(t, r"有效期[：:]\s*(\d+)\s*个?\s*交易日") or _num(t, r"周期\*\*[：:]\s*(\d+)\s*个?\s*交易日")
+    prob = _num(t, r"(?:主观胜率|胜率)[：:]\s*(\d+(?:\.\d+)?)\s*%")
+    pos = _num(t, r"仓位[：:][^\d\n]{0,6}(\d+(?:\.\d+)?)\s*%")
+    conf_m = re.search(r"置信度[：:]\s*([^｜|\n]+)", t)
+
+    return {
+        "symbol": symbol,
+        "direction": direction,
+        "setup": "thesis",
+        "horizon": int(horizon) if horizon else 5,
+        "entry": _num(t, r"入场[：:]\s*([\d.]+)"),
+        "stop": _num(t, r"止损[：:]\s*([\d.]+)"),
+        "target": _num(t, r"目标[：:]\s*([\d.]+)"),
+        "odds": _num(t, r"盈亏比[：:]\s*([\d.]+)"),
+        "probability": round(prob / 100, 4) if prob is not None else None,
+        "position_pct": pos,
+        "confidence": conf_m.group(1).strip() if conf_m else "",
+        "thesis": view.replace("\n", " ").strip()[:600],
+        "consensus": _sec(t, "分歧点")[:800],
+        "catalyst": _sec(t, "催化剂")[:600],
+        "invalidation": _sec(t, "证伪条件")[:400],
+        "source": "thesis-card",
+    }
 
 
 def _next_trading_day_index(df, start_date: str, n: int) -> int | None:
@@ -166,6 +274,14 @@ def review(today: str | None = None) -> list[dict]:
             if bi is not None and b_start is not None and b_start < len(bdf):
                 alpha = round(((1 + ret / 100) / (float(bdf["close"].iloc[bi]) / float(bdf["close"].iloc[b_start])) - 1) * 100, 2)
 
+        if hit_stop and hit_target:
+            exit_reason = "both(先触哪个未知)"
+        elif hit_stop:
+            exit_reason = "stop"
+        elif hit_target:
+            exit_reason = "target"
+        else:
+            exit_reason = "time"
         r.update({
             "status": "reviewed",
             "exit_date": exit_date,
@@ -175,6 +291,8 @@ def review(today: str | None = None) -> list[dict]:
             "hit_stop": hit_stop,
             "hit_target": hit_target,
             "outcome": "win" if ret > 0 else "loss",
+            "exit_reason": exit_reason,          # stop / target / time —— 归因第一层
+            "direction_right": bool(ret > 0),
         })
         changed = True
     if changed:
@@ -182,24 +300,49 @@ def review(today: str | None = None) -> list[dict]:
     return [r for r in rows if r.get("status") == "reviewed"]
 
 
+def _finalize(b: dict) -> dict:
+    b["win_rate"] = round(b["wins"] / b["n"] * 100, 1) if b["n"] else 0
+    b["avg_ret"] = round(b["ret"] / b["n"], 2) if b["n"] else 0
+    b["avg_alpha"] = round(b["alpha"] / b["alpha_n"], 2) if b["alpha_n"] else None
+    # 概率校准：Brier = mean((主观胜率 − 实际输赢)^2)；越低越准（0.25 ≈ 无信息）
+    b["brier"] = round(b["brier_sum"] / b["n_prob"], 3) if b["n_prob"] else None
+    for k in ("ret", "alpha", "brier_sum"):
+        b.pop(k, None)
+    return b
+
+
 def stats() -> dict:
+    """按 setup 汇总 + __overall__ 总账：胜率 / 平均收益 / 超额 / 概率校准 Brier。"""
     rows = _load()
     out: dict[str, dict] = {}
-    for r in rows:
-        if r.get("status") != "reviewed":
-            continue
-        key = r.get("setup", "unknown")
-        b = out.setdefault(key, {"n": 0, "wins": 0, "ret": 0.0, "alpha": 0.0, "alpha_n": 0})
+
+    def bump(b: dict, r: dict) -> None:
         b["n"] += 1
         b["wins"] += 1 if r.get("ret_pct", 0) > 0 else 0
         b["ret"] += r.get("ret_pct", 0.0)
         if r.get("alpha_pct") is not None:
             b["alpha"] += r["alpha_pct"]
             b["alpha_n"] += 1
-    for k, b in out.items():
-        b["win_rate"] = round(b["wins"] / b["n"] * 100, 1) if b["n"] else 0
-        b["avg_ret"] = round(b["ret"] / b["n"], 2) if b["n"] else 0
-        b["avg_alpha"] = round(b["alpha"] / b["alpha_n"], 2) if b["alpha_n"] else None
+        p = r.get("probability")
+        if p is not None:
+            y = 1.0 if r.get("ret_pct", 0) > 0 else 0.0
+            b["brier_sum"] += (float(p) - y) ** 2
+            b["n_prob"] += 1
+
+    def blank() -> dict:
+        return {"n": 0, "wins": 0, "ret": 0.0, "alpha": 0.0, "alpha_n": 0,
+                "brier_sum": 0.0, "n_prob": 0}
+
+    overall = blank()
+    for r in rows:
+        if r.get("status") != "reviewed":
+            continue
+        bump(out.setdefault(r.get("setup", "unknown"), blank()), r)
+        bump(overall, r)
+    if not overall["n"]:
+        return {}
+    out = {k: _finalize(b) for k, b in out.items()}
+    out["__overall__"] = _finalize(overall)
     return out
 
 
@@ -220,6 +363,14 @@ def main():
     a.add_argument("--thesis", default="")
     a.add_argument("--invalidation", default="")
     a.add_argument("--benchmark", default="SPY.US")
+    a.add_argument("--from-card", dest="from_card", default=None,
+                   help="从观点卡 Markdown 落库（references/thesis-card.md 格式，自动归档卡片副本）")
+    a.add_argument("--consensus", default="", help="分歧点：共识 vs 我的不同")
+    a.add_argument("--catalyst", default="", help="催化剂与时间窗")
+    a.add_argument("--probability", type=float, default=None, help="主观胜率（0.45 = 45%%）")
+    a.add_argument("--odds", type=float, default=None, help="盈亏比")
+    a.add_argument("--position-pct", type=float, default=None, dest="position_pct", help="仓位%%（观点仓 ≤1）")
+    a.add_argument("--confidence", default="", help="⚠️ 初步 / ❓ 假设")
 
     l = sub.add_parser("list", help="列出决策")
     l.add_argument("--open", action="store_true")
@@ -231,12 +382,39 @@ def main():
     args = ap.parse_args()
 
     if args.cmd == "add":
-        rec = add({"symbol": args.symbol, "direction": args.direction, "setup": args.setup,
-                   "horizon": args.horizon, "entry": args.entry, "stop": args.stop,
-                   "target": args.target, "target_1r": args.target_1r,
-                   "shares": args.shares, "thesis": args.thesis,
-                   "invalidation": args.invalidation, "benchmark": args.benchmark})
-        print(f"已记录 {rec['id']}：{rec['symbol']} {rec['direction']} {rec['setup']} {rec['horizon']}日")
+        if args.from_card:
+            src = Path(args.from_card).expanduser()
+            if not src.exists():
+                print(f"找不到观点卡：{src}", file=sys.stderr)
+                return 2
+            rec_data = parse_card(src.read_text(encoding="utf-8"))
+            rec_data["card"] = str(src)
+        else:
+            if not (args.symbol and args.direction and args.setup and args.horizon):
+                print("需要 --symbol/--direction/--setup/--horizon，或用 --from-card", file=sys.stderr)
+                return 2
+            rec_data = {"symbol": args.symbol, "direction": args.direction, "setup": args.setup,
+                        "horizon": args.horizon, "entry": args.entry, "stop": args.stop,
+                        "target": args.target, "target_1r": args.target_1r,
+                        "shares": args.shares, "thesis": args.thesis,
+                        "invalidation": args.invalidation, "benchmark": args.benchmark,
+                        "consensus": args.consensus, "catalyst": args.catalyst,
+                        "probability": args.probability, "odds": args.odds,
+                        "position_pct": args.position_pct, "confidence": args.confidence}
+        try:
+            rec = add(rec_data)
+        except ValueError as e:
+            print(f"❌ {e}", file=sys.stderr)
+            return 2
+        extra = ""
+        if rec.get("probability") is not None:
+            extra += f" · 胜率 {rec['probability']*100:.0f}%"
+        if rec.get("position_pct") is not None:
+            extra += f" · 仓位 {rec['position_pct']}%"
+        print(f"已记录 {rec['id']}：{rec['symbol']} {rec['direction']} {rec['setup']} "
+              f"{rec['horizon']}日{extra}")
+        if rec.get("card_path"):
+            print(f"  卡片副本：{rec['card_path']}")
     elif args.cmd == "list":
         rows = _load()
         if args.open:
@@ -247,7 +425,8 @@ def main():
         for r in rows:
             print(f"{r.get('id',''):18s} {r.get('status',''):9s} {r.get('symbol',''):9s} "
                   f"{r.get('direction',''):5s} {r.get('setup',''):9s} h={r.get('horizon')} "
-                  f"entry={r.get('entry')} ret={r.get('ret_pct')} alpha={r.get('alpha_pct')}")
+                  f"entry={r.get('entry')} ret={r.get('ret_pct')} alpha={r.get('alpha_pct')}"
+                  + (f" p={r.get('probability')}" if r.get("probability") is not None else ""))
         if not rows:
             print("（空）")
     elif args.cmd == "review":
@@ -258,12 +437,19 @@ def main():
                   f"ret={r.get('ret_pct')}% alpha={r.get('alpha_pct')}% {r.get('outcome')}")
     elif args.cmd == "stats":
         st = stats()
-        if not st:
+        ov = st.pop("__overall__", None)
+        if not st or not ov or not ov["n"]:
             print("还没有已对账的决策")
             return
         for k, b in st.items():
-            print(f"{k:10s} n={b['n']:>2d} 胜率 {b['win_rate']:>5.1f}% 平均 {b['avg_ret']:>6.2f}% "
-                  f"超额 {b['avg_alpha']}%")
+            print(f"{k:12s} n={b['n']:>2d} 胜率 {b['win_rate']:>5.1f}% 平均 {b['avg_ret']:>6.2f}% "
+                  f"超额 {b['avg_alpha']}%" + (f" Brier {b['brier']}（n={b['n_prob']}）"
+                                                if b.get("brier") is not None else ""))
+        print(f"{'(总计)':12s} n={ov['n']:>2d} 胜率 {ov['win_rate']:>5.1f}% 平均 {ov['avg_ret']:>6.2f}% "
+              f"超额 {ov['avg_alpha']}%" + (f" Brier {ov['brier']}（n={ov['n_prob']}）"
+                                            if ov.get("brier") is not None else ""))
+        if ov.get("brier") is not None:
+            print("  ↑ Brier = mean((主观胜率 − 实际输赢)^2)；0.25 ≈ 无信息，越低说明概率越准")
 
 
 if __name__ == "__main__":
