@@ -40,31 +40,51 @@ def _get(obj, key):
     return getattr(obj, key, "")
 
 
+_SECTION_RE = re.compile(r"\{\{\s*#\s*(\w+)\s*\}\}(.*?)\{\{\s*/\s*\1\s*\}\}", re.S)
+_INV_RE = re.compile(r"\{\{\s*\^\s*(\w+)\s*\}\}(.*?)\{\{\s*/\s*\1\s*\}\}", re.S)
+
+
 def render(template: str, ctx: dict) -> str:
-    """渲染模板字符串。"""
-    # 1) 空列表分支
-    def _empty(m):
+    """渲染模板字符串。
+
+    两套语法并存：
+      - 循环/条件块：{{#name}}...{{/name}} 与 {{^name}}...{{/name}}
+        （name 为真/非空时保留块体；块体内不再做变量替换——用于段落块，
+        例如 {{#gate_line}}有内容时显示这段{{/gate_line}}）
+      - 普通变量：{{name}}（{{#name}}{{.}}{{/name}} 与 {{^name}}...{{/name}} 兼容旧用法）
+
+    修复（2027-01-01）：旧实现把 {{#X}} 当「循环」处理，ctx[X] 是字符串时会按
+    字符串的每个字符循环 → 日报闸门段被渲染 50 多次。现在：值为 list 才循环，
+    值为字符串则按「条件块」处理一次。
+    """
+    # 1) 空/反向分支（先处理，避免与正向块互相吞）
+    def _inv(m):
         key, body = m.group(1), m.group(2)
         v = ctx.get(key)
         return body if not v else ""
 
-    out = _EMPTY.sub(_empty, template)
+    out = _INV_RE.sub(_inv, template)
 
-    # 2) 循环
-    def _loop(m):
+    # 2) 正向块：list → 循环；str/其他真值 → 条件块（一次）
+    def _block(m):
         key, body = m.group(1), m.group(2)
-        items = ctx.get(key) or []
+        items = ctx.get(key)
+        if isinstance(items, (list, tuple)):
+            if not items:
+                return ""
+            parts = []
+            for it in items:
+                seg = _DOT.sub(lambda _: str(it), body)
+                seg = re.sub(r"\{\{\s*(\w+)\s*\}\}",
+                             lambda mm: str(_get(it, mm.group(1))), seg)
+                parts.append(seg)
+            return "".join(parts)
         if not items:
             return ""
-        parts = []
-        for it in items:
-            seg = _DOT.sub(lambda _: str(it), body)
-            seg = re.sub(r"\{\{\s*(\w+)\s*\}\}",
-                         lambda mm: str(_get(it, mm.group(1))), seg)
-            parts.append(seg)
-        return "".join(parts)
+        seg = _DOT.sub(lambda _: str(items), body)
+        return seg
 
-    out = _LOOP.sub(_loop, out)
+    out = _SECTION_RE.sub(_block, out)
 
     # 3) 普通变量
     out = _VAR.sub(lambda m: str(ctx.get(m.group(1), "")), out)

@@ -29,6 +29,7 @@ import pandas as pd
 import scan
 import gates
 import events as ev_mod
+import macro_fed
 from data_adapter import get_provider
 
 BASE = Path(__file__).resolve().parent.parent
@@ -129,6 +130,7 @@ def _build_sections(rows: list[dict], mom: dict | None,
         except Exception:
             pass
 
+    # 利率与美联储定调（2027-01-01 新增：12-31 NVDA 跌因主因是纪要偏鹰 + 10y 5.20%）
     # 事件（纯本地，无取数）
     try:
         flagged = [r for r in rows if r.get("event_reasons")]
@@ -145,7 +147,22 @@ def _build_sections(rows: list[dict], mom: dict | None,
     return extra
 
 
-def _actions_for(regime: str) -> list[str]:
+def _actions_for(regime: str, macro: dict | None = None) -> list[str]:
+    acts = _actions_for_regime(regime)
+    acts = list(acts)
+    if macro:
+        fed = (macro.get("fed") or {}).get("stance")
+        chg = (macro.get("chg_bp") or {}).get("10y")
+        if fed == "HAWKISH":
+            acts.append("4. ⚠️ 美联储定调偏鹰（利率乘数 ×0.85）：高久期成长股（AI/半导体）逆风，"
+                        "当日不追高、不新开多单；已有卡只跟踪不新增。")
+        if chg is not None and chg >= 10:
+            acts.append(f"5. ⚠️ 10y 美债单日 +{chg:.0f}bp → 估值端继续被压；"
+                        "观察是否延续，连续 2 日上行则把成长仓降一档。")
+    return acts
+
+
+def _actions_for_regime(regime: str) -> list[str]:
     if regime == "CRISIS":
         return ["1. 不新开任何多头仓位。", "2. 已有持仓评估是否减半或买保护。",
                 "3. 等 VIX 回落至 25 下方再重新评估。"]
@@ -165,16 +182,20 @@ def _actions_for(regime: str) -> list[str]:
 
 def build_report(mkt: dict, rows: list[dict], mom: dict | None,
                  skip_audit: bool = False,
-                 gate: dict | None = None) -> str:
+                 gate: dict | None = None,
+                 macro: dict | None = None) -> str:
     """生成日报。若 templates/daily-report.md 存在则用模板渲染，否则用内置格式。"""
     now = datetime.now(ZoneInfo("Asia/Shanghai"))
+    extra_macro = macro_fed.render_markdown(macro) if macro else ""
 
     try:
         import report as _rep
         import template as _tpl
         if _tpl.has_template("daily-report.md"):
             extra = _build_sections(rows, mom, skip_audit=skip_audit)
-            extra["actions"] = _actions_for(mkt.get("regime", "NEUTRAL"))
+            extra["actions"] = _actions_for(mkt.get("regime", "NEUTRAL"), macro)
+            if macro:
+                extra["macro_rates"] = macro_fed.render_markdown(macro)
             return _rep.build_report(mkt, rows, mom, gate=gate, extra=extra)
     except Exception as e:
         import sys
@@ -199,6 +220,9 @@ def build_report(mkt: dict, rows: list[dict], mom: dict | None,
         f"- 禁用：{', '.join(mkt['route']['avoid'])}",
         "",
     ]
+
+    if extra_macro:
+        lines += ["## 一·B、利率与美联储定调", "", extra_macro, ""]
 
     if gate:
         if gate.get("unknown"):
@@ -389,9 +413,31 @@ def main():
         print("[动量] 计算行业 ETF 排名…", flush=True)
         mom = scan.run_momentum(p, scan.load_universe("sector"), 20, 3)
 
+    # 利率与美联储定调：并入闸门（×0.85 偏鹰），并写进日报
+    macro = None
+    try:
+        macro = macro_fed.snapshot()
+    except Exception as e:
+        print(f"[宏观] 取数失败：{type(e).__name__}: {e}", flush=True)
+
     gate = gates.evaluate()
+    if macro:
+        fed = macro.get("fed") or {}
+        gate["fed_stance"] = fed.get("stance", "UNKNOWN")
+        gate["fed_mult"] = macro.get("rates_mult", 1.0)
+        gate["notes"]["fed"] = fed.get("note", "")
+        if gate.get("sentiment_warnings") is not None and gate.get("liquidity_level") != "UNKNOWN":
+            from gates import SENTIMENT_MULT, LIQUIDITY_MULT
+            sm = SENTIMENT_MULT.get(gate["sentiment_warnings"], 1.0)
+            lm = LIQUIDITY_MULT.get(gate["liquidity_level"], 1.0)
+            gate["total_mult"] = round(sm * lm * gate["fed_mult"], 2)
+            t = gate["total_mult"]
+            gate["stance"] = ("可加仓" if t >= 1.05 else "正常" if t >= 0.9
+                              else "减仓" if t >= 0.6 else "显著降仓/空仓")
+
     report = build_report(mkt, rows, mom, gate=gate,
-                          skip_audit=getattr(args, 'no_audit', False))
+                          skip_audit=getattr(args, 'no_audit', False),
+                          macro=macro)
     OUT.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now(ZoneInfo("Asia/Shanghai")).strftime("%Y-%m-%d")
     local = OUT / f"daily_{stamp}.md"
@@ -403,7 +449,8 @@ def main():
         archived.write_text(report, encoding="utf-8")
 
     (OUT / "market_latest.json").write_text(
-        json.dumps({"market": mkt, "rows": rows, "momentum": mom, "gate": gate},
+        json.dumps({"market": mkt, "rows": rows, "momentum": mom, "gate": gate,
+                    "macro": macro},
                    ensure_ascii=False, indent=2, default=str), encoding="utf-8")
 
     print("\n" + report)

@@ -14,6 +14,10 @@
 - 主用：{{route_primary}}
 - 禁用：{{route_avoid}}
 
+**利率与美联储定调**（2027-01-01 新增）：
+
+{{macro_rates}}
+
 {{#gate_line}}**宏观/情绪闸门**：{{gate_line}}
 {{/gate_line}}{{#gate_warn}}> ⚠️ 闸门未更新，按中性 1.0 处理。建议定期运行情绪与流动性评估后写入。
 {{/gate_warn}}

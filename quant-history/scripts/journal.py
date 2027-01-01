@@ -281,6 +281,18 @@ def format_track(items: list[dict], today: str | None = None) -> str:
             seg.append(f"已过 {d['td_held']}/{d['horizon']} 交易日（剩 {d['td_left']}）")
         L.append(head + " ｜ ".join(seg))
     L.append("  ↑ 只是位置事实；fill / cancel 由你确认：journal.py fill <id> --entry <价> ｜ journal.py cancel <id>")
+
+    # 利率/美联储逆风提示（2027-01-01 新增）：12-31 教训——卡还在报「进入区间」，
+    # 当日却是美联储纪要偏鹰 + 10y 急升；方向逆风时必须显式压下执行意愿
+    try:
+        import macro_fed as _mf
+        snap = _mf.snapshot()
+        fed = (snap.get("fed") or {}).get("stance")
+        if fed == "HAWKISH":
+            L.append("  ⚠️ 利率逆风：美联储定调偏鹰（×0.85）——大盘/高久期标的的做多卡先降级为「仅跟踪」，"
+                     "不要在事件日新开多单；等纪要消化后再决定 fill")
+    except Exception:
+        pass
     return "\n".join(L)
 
 

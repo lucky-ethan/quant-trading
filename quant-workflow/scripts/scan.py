@@ -27,6 +27,7 @@ import pandas as pd
 import indicators as ind
 import regime as rg
 import events as ev_mod
+import macro_fed
 from data_adapter import kline_integrity, DataError, completed_bars, get_provider
 import money_flow as mf
 from strategies import chan, grid, momentum, trend
@@ -130,7 +131,14 @@ def market_context(provider, market: str = "US", cross_check: bool = True) -> di
     if idx is None or len(idx) < 60:
         raise RuntimeError(f"主基准 {bench} K 线不可用，无法判定市况")
 
-    r = rg.detect(idx, vix=vix)
+    # 利率/美联储定调（2027-01-01）：只用于下调置信度，不改变 regime 标签
+    rates = None
+    if market.upper() == "US":
+        try:
+            rates = macro_fed.snapshot()
+        except Exception:
+            rates = None
+    r = rg.detect(idx, vix=vix, rates=rates)
     r["route"] = rg.route(r["regime"])
     r["market"] = market.upper()
     r["benchmark"] = bench
@@ -475,6 +483,13 @@ def main():
         mark = "✅" if mkt.get("cross_check") == "一致" else "⚠️"
         print(f"[大盘] {mark} {mkt['cross_note']}", flush=True)
     print(f"[路由] {mkt['route']['note']}", flush=True)
+    # 利率与美联储定调（2027-01-01 新增）——只打印摘要，不改 grade/action
+    try:
+        _msnap = macro_fed.snapshot()
+        print(f"[利率] {macro_fed.summarize(_msnap)}", flush=True)
+        mkt["macro_rates"] = _msnap
+    except Exception as e:
+        print(f"[利率] ⚠️ 不可用：{type(e).__name__}", flush=True)
 
     # 大盘情绪温度（一次性取，全标的复用）
     temp_ctx = None

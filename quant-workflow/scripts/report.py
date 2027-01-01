@@ -73,15 +73,18 @@ def build_report(mkt: dict, rows: list[dict], mom: dict | None = None,
             ctx["gate_line"] = (
                 f"情绪警告 {gate.get('sentiment_warnings')}/5（×{gate.get('sentiment_mult')}）"
                 f" × 流动性 {gate.get('liquidity_level')}（×{gate.get('liquidity_mult')}）"
+                f" × 美联储定调 {gate.get('fed_stance', 'UNKNOWN')}（×{gate.get('fed_mult', 1.0)}）"
                 f" = **×{gate.get('total_mult')}** → {gate.get('stance')}")
             ctx["gate_detail"] = "1"
             notes = gate.get("notes") or {}
             ctx["gate_sentiment"] = notes.get("sentiment") or "—"
             ctx["gate_liquidity"] = notes.get("liquidity") or "—"
+            ctx["gate_fed"] = notes.get("fed") or "—"
             ctx["gate_updated"] = gate.get("updated") or "—"
 
     # 各段落（传入已格式化文本）
-    for key in ("trust_issues", "crowding", "events", "themes", "momentum", "actions"):
+    for key in ("trust_issues", "crowding", "events", "themes", "momentum",
+                "actions", "macro_rates"):
         v = extra.get(key)
         if isinstance(v, list):
             v = "\n".join(v)

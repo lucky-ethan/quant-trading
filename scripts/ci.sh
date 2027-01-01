@@ -21,4 +21,7 @@ python3 quant-workflow/scripts/validate_report.py examples/ant-report-20261220.m
 python3 quant-workflow/scripts/validate_report.py examples/nvda-report-20261213.md | head -1
 python3 quant-workflow/scripts/validate_report.py examples/nvda-thesis-20261229.md --profile thesis | head -1
 
+echo "== [5/5] macro_fed 离线自检 =="
+python3 quant-core/scripts/macro_fed.py --offline --json | python3 -c "import json,sys; d=json.load(sys.stdin); assert d['fed']['stance'] in ('HAWKISH','DOVISH','NEUTRAL','UNKNOWN'); print('macro_fed offline ok:', d['fed']['stance'], d['rates_mult'])"
+
 echo "== CI 全部通过 =="

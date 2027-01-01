@@ -33,3 +33,6 @@ env/
 
 # ===== WorkBuddy 预览元数据 =====
 *.miora
+
+# ===== WorkBuddy 本地记忆（个人，勿提交）=====
+.workbuddy/

@@ -58,11 +58,12 @@ python3 scripts/scan.py --market US --symbols TSLA.US AMD.US
 | **闸门 B** | 流动性紧吗 | `gates.py`（SOFR/MOVE） | 乘数 0.4–1.1 |
 | **闸门 C** | 有雷吗 | `events.py`（财报/红旗新闻） | **可一票否决** |
 | **闸门 D** | 拥挤吗 | `crowding.py`（换手/波动突变） | 风险高则降仓 |
+| **闸门 E** | 利率顺风吗（2027-01-01 新增） | `macro_fed.py`（10y 美债 + 金十 FOMC/纪要/CME 概率） | 鹰派 ×0.85 / 中性 ×1.0 / 鸽派 ×1.05；**并下调 regime 置信度** |
 
 **冲突优先级（重要）**：
 
 ```
-结构 > 事件否决 > 闸门乘数
+结构 > 事件否决 > 利率环境（置信度） > 闸门乘数
 ```
 
 - `regime = CRISIS` → 闸门再宽松也不做多
@@ -467,6 +468,7 @@ python3 ../../quant-history/scripts/journal.py equity --record <账户净值>   
 |---|---|---|---|
 | 情绪 | NAAIM、机构配置、散户净买入、远期 P/E、对冲基金杠杆 | 每周 | `us-market-sentiment` |
 | 流动性 | 美联储净流动性、SOFR、MOVE、日元套息 | 每周 | `macro-liquidity` |
+| 利率/美联储定调 | 10y/2y/30y 当日 Δbp、10y-2y 利差、FOMC/纪要/CME 加息概率 | 每日（自动） | `macro_fed.py`（财政部 CSV + 金十快讯） |
 
 ```bash
 python3 scripts/gates.py --set-sentiment 3 --set-liquidity TIGHT --note "依据..."

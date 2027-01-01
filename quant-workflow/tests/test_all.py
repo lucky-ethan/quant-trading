@@ -102,6 +102,46 @@ check("乘数展示保留两位（0.56）", ev["total_mult"] == 0.56, f"实际 {
 check("未设置时中性 1.0", gates.evaluate({"sentiment_warnings": None, "liquidity_level": "UNKNOWN"})["total_mult"] == 1.0)
 check("仓位打折 20%×0.5625=11.2%", gates.cap_position(20, 0.5625) == 11.2)
 
+print("== 美联储定调 / 利率环境（2027-01-01）==")
+# 1) 闸门：fed_stance 参与乘数
+_g_fed = gates.evaluate({"sentiment_warnings": 2, "liquidity_level": "TIGHT",
+                         "fed_stance": "HAWKISH"})
+check("鹰派 → 利率乘数 0.85", _g_fed["fed_mult"] == 0.85)
+check("2 警告 × TIGHT × 鹰派 = 0.57", _g_fed["total_mult"] == 0.57, f"实际 {_g_fed['total_mult']}")
+check("未给 fed_stance 时按 1.0（向后兼容）",
+      gates.evaluate({"sentiment_warnings": 2, "liquidity_level": "TIGHT"})["total_mult"] == 0.68)
+
+# 2) 宏观快讯分类（确定性规则）
+import macro_fed as _mf
+_hawk = _mf.classify_fed_items([{"time": "2026-12-31 03:00", "content": "美联储会议纪要显示进一步加息的强烈倾向，多数官员上调中性利率"}])
+_dove = _mf.classify_fed_items([{"time": "2026-12-31 03:00", "content": "美联储释放鸽派信号，讨论降息路径"}])
+_none = _mf.classify_fed_items([{"time": "2026-12-31 03:00", "content": "苹果发布新品"}])
+check("纪要加息表述 → HAWKISH", _hawk["stance"] == "HAWKISH")
+check("降息表述 → DOVISH", _dove["stance"] == "DOVISH")
+check("非美联储新闻 → UNKNOWN", _none["stance"] == "UNKNOWN")
+check("rates_mult 映射", _mf.rates_mult_from_stance("HAWKISH") == 0.85
+      and _mf.rates_mult_from_stance("DOVISH") == 1.05)
+
+# 3) CME 加息概率提取
+_cme = _mf.extract_cme_prob([{"time": "2027-01-01 06:01",
+                              "content": "美联储1月维持利率不变的概率为12.7%，加息25个基点的概率为87.3%"}])
+check("CME 概率提取", _cme.get("1月", {}).get("hike_prob_pct") == 87.3, str(_cme))
+
+# 4) 模板条件块：字符串值只渲染一次（修复 50 行重复）
+import template as _tpl
+_t = "{{#gate_line}}G:{{gate_line}}\n{{/gate_line}}{{#gate_warn}}WARN{{/gate_warn}}"
+_o = _tpl.render(_t, {"gate_line": "情绪警告 2/5 = ×0.68", "gate_warn": ""})
+check("条件块字符串值只渲染一次", _o.count("G:") == 1 and "WARN" not in _o, repr(_o[:60]))
+
+# 5) regime：利率逆风只降置信度，不改标签
+_rd = make_df([100 + i for i in range(80)])
+import regime as _rg
+_r0 = _rg.detect(_rd, vix=15)
+_r1 = _rg.detect(_rd, vix=15, rates={"fed": {"stance": "HAWKISH"}, "chg_bp": {"10y": 15}})
+check("鹰派利率 → regime 标签不变", _r1["regime"] == _r0["regime"])
+check("鹰派利率 → 置信度下调", _r1["confidence"] < _r0["confidence"])
+check("regime 原因含利率逆风标注", "利率环境逆风" in _r1["reason"])
+
 print("== completed_bars ==")
 today = pd.Timestamp.now(tz="America/New_York").normalize()
 df_today = make_df([1, 2, 3])

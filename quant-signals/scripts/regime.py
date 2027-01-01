@@ -53,11 +53,15 @@ def trend_direction(pdi, mdi, close, ma20):
     return True, "无方向依据", False
 
 
-def detect(df: pd.DataFrame, vix: float | None = None) -> dict:
+def detect(df: pd.DataFrame, vix: float | None = None,
+           rates: dict | None = None) -> dict:
     """判定市场状态。
 
     df : 日线 K 线（会内部丢弃未完成的最后一根）
     vix: 当前 VIX；None 时跳过危机判定
+    rates: 宏观利率快照（macro_fed.snapshot()，可缺省）。**只下调置信度，
+           不改 regime 标签**——12-31 教训：利率/纪要冲击只能压低可信度，
+           真正改方向仍靠价格结构
     """
     df = completed_bars(df)
     if len(df) < 60:
@@ -134,6 +138,18 @@ def detect(df: pd.DataFrame, vix: float | None = None) -> dict:
         conf = 0.4
         reason = f"ADX={adx_v:.1f}，ER={er:.2f} → 信号不明确，半仓观察"
 
+    # 利率/贴现率环境（2027-01-01）：高利率 + 鹰派 = 高久期成长股估值逆风
+    # 只往下调置信度，不把 TREND_UP 直接改判 TREND_DOWN（避免把利率当方向信号）
+    if rates:
+        fed_stance = ((rates.get("fed") or {}).get("stance") or "").upper()
+        chg = rates.get("chg_bp") or {}
+        ten_y = chg.get("10y")
+        if fed_stance == "HAWKISH" or (ten_y is not None and ten_y >= 10):
+            conf = round(max(0.35, conf - 0.10), 2)
+            reason += "；⚠️ 利率环境逆风（美联储偏鹰/10y 急升），置信度下调"
+        elif fed_stance == "DOVISH":
+            conf = round(min(0.95, conf + 0.05), 2)
+            reason += "；利率环境顺风（偏鸽），置信度小幅上调"
     return {
         "regime": regime,
         "confidence": round(conf, 2),
@@ -196,6 +212,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--symbol", default="SPY.US")
     ap.add_argument("--vix", type=float, default=None, help="不传则自动取 .VIX.US")
+    ap.add_argument("--with-rates", action="store_true", dest="with_rates",
+                    help="附带利率/美联储定调（macro_fed）评估")
     args = ap.parse_args()
 
     p = get_provider()
@@ -206,7 +224,14 @@ def main():
             vix = p.quote([".VIX.US"])[0]["last"]
         except Exception:
             vix = None
-    r = detect(df, vix=vix)
+    rates = None
+    if args.with_rates:
+        try:
+            import macro_fed
+            rates = macro_fed.snapshot()
+        except Exception:
+            rates = None
+    r = detect(df, vix=vix, rates=rates)
     r["route"] = route(r["regime"])
     print(json.dumps(r, ensure_ascii=False, indent=2))
 

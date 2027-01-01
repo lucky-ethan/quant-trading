@@ -6,6 +6,10 @@
     无法在纯 CLI 里自动获取 → 由 agent 每周检索后写入 config/gates.json。
   - 代码只负责"确定性地"把结论转成乘数，避免每次口径漂移。
 
+2027-01-01 新增闸门 E：美联储定调（fed_stance = HAWKISH/NEUTRAL/DOVISH）
+  → 乘数 0.85 / 1.0 / 1.05，由 macro_fed.snapshot() 自动写入（run_daily 每次覆盖）。
+  12-31 NVDA 跌因主因就是纪要偏鹰 + 10y 5.21%，此前框架完全没有这一层。
+
 用法：
     python3 gates.py                      # 查看当前闸门与乘数
     python3 gates.py --set-sentiment 3 --note "NAAIM 94、远期PE 22.8"
@@ -50,6 +54,10 @@ DEFAULT = {
     "updated": "",
 }
 
+# 美联储定调（2027-01-01 新增）：宏观利率层面 → 仓位乘数
+# 口径：与 sentiment / liquidity 同口径相乘；HAWKISH 压制高久期成长股估值
+FED_MULT = {"HAWKISH": 0.85, "NEUTRAL": 1.00, "DOVISH": 1.05}
+
 # 各市场的闸门指标说明（数据可得性不同，必须显式告知）
 MARKET_GATE_HINT = {
     "US": {
@@ -92,7 +100,9 @@ def evaluate(cfg: dict | None = None, market: str = "US") -> dict:
     lvl = str(cfg.get("liquidity_level", "UNKNOWN")).upper()
     l_mult = LIQUIDITY_MULT.get(lvl, 1.0)
 
-    total = round(s_mult * l_mult, 2)
+    fed_stance = str(cfg.get("fed_stance", "UNKNOWN") or "UNKNOWN").upper()
+    fed_mult = FED_MULT.get(fed_stance, 1.0)
+    total = round(s_mult * l_mult * fed_mult, 2)
     if total >= 1.05:
         stance = "可加仓"
     elif total >= 0.9:
@@ -110,9 +120,12 @@ def evaluate(cfg: dict | None = None, market: str = "US") -> dict:
         "total_mult": total,
         "stance": stance,
         "updated": cfg.get("updated", ""),
+        "fed_stance": fed_stance,
+        "fed_mult": fed_mult,
         "notes": {
             "sentiment": cfg.get("sentiment_note", ""),
             "liquidity": cfg.get("liquidity_note", ""),
+            "fed": cfg.get("fed_note", ""),
         },
         "unknown": (w is None) or (lvl == "UNKNOWN"),
         "market": market,
