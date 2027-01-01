@@ -5,8 +5,7 @@
     "用法：python3 scripts/scan.py --watchlist all",
     "统计：python3 scripts/watchlist_stats.py"
   ],
-  "_version": "2026-12-13",
-
+  "_version": "2027-01-01",
   "groups": {
     "ai_semis": {
       "label": "AI 半导体",
@@ -16,7 +15,9 @@
         "AVGO.US": "博通",
         "AMD.US": "AMD",
         "MU.US": "美光",
-        "INTC.US": "英特尔"
+        "INTC.US": "英特尔",
+        "SNDK.US": "闪迪",
+        "PANW.US": "Palo Alto Networks"
       }
     },
     "mega_tech": {
@@ -27,31 +28,21 @@
         "GOOGL.US": "谷歌",
         "AMZN.US": "亚马逊",
         "META.US": "Meta",
-        "AAPL.US": "苹果"
+        "AAPL.US": "苹果",
+        "ANT.US": "Anthropic"
       }
     },
     "high_beta": {
       "label": "高波动单兵",
       "why": "个股逻辑强于板块逻辑，需要单独看叙事",
       "symbols": {
-        "TSLA.US": "特斯拉"
+        "TSLA.US": "特斯拉",
+        "PALD.US": "PALD",
+        "SPCX.US": "SpaceX"
       }
     }
   },
-
   "unavailable": [
-    {
-      "name": "Anthropic",
-      "reason": "未上市，无公开交易数据",
-      "proxy": "观察 MSFT / GOOGL / AMZN 的 AI 投资与云收入加速",
-      "note": "一级市场估值与二级市场无关，不可当标的分析"
-    },
-    {
-      "name": "SpaceX",
-      "reason": "未上市，无公开交易数据",
-      "proxy": "观察 TSLA（同属马斯克生态）与卫星/航天供应链",
-      "note": "星链若分拆上市需重新纳入"
-    },
     {
       "name": "SK 海力士",
       "reason": "韩股 000660.KS，Longbridge 当前不支持韩国市场",
@@ -59,6 +50,5 @@
       "note": "HBM 份额海力士领先，但存储价格周期与美光同步"
     }
   ],
-
-  "correlation_note": "这 11 只在 AI 主题下高度相关（半导体两两 0.7+），不可当作独立标的分散化。真正的分散应跨资产类别或跨主题。"
+  "correlation_note": "这 16 只在 AI 主题下高度相关（半导体两两 0.7+），不可当作独立标的分散化。SNDK=存储、PANW=网安、ANT/SPCX=新上市（数据短），PALD 小盘流动性差。"
 }

@@ -2,7 +2,8 @@
   "core": [
     "SPY.US", "QQQ.US", "IWM.US", "DIA.US",
     "NVDA.US", "AAPL.US", "MSFT.US", "GOOGL.US", "AMZN.US",
-    "META.US", "TSLA.US", "AVGO.US", "AMD.US", "NFLX.US"
+    "META.US", "TSLA.US", "AVGO.US", "AMD.US", "NFLX.US",
+    "MU.US", "SNDK.US", "PANW.US", "ANT.US", "SPCX.US", "PALD.US"
   ],
   "sector": {
     "XLK.US": "科技",
