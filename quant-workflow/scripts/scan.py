@@ -193,7 +193,9 @@ def analyze_symbol(provider, symbol: str, mkt: dict, deep: bool = False,
         return {"symbol": symbol, "error": str(e)[:120]}
 
     if len(df) < 60:
-        return {"symbol": symbol, "error": "K线不足"}
+        # 次新股：上市不满 60 个交易日 → 指标不可算，标注原因而不是让调用方当故障
+        return {"symbol": symbol, "error": f"次新股：上市仅 {len(df)} 个交易日（<60）",
+                "new_listing": True, "bars": len(df)}
 
     # 数据可信度：两层检查，复用同一个 df，零额外取数
     #   ① kline_integrity — 截断 / 空值 / 非正价（取数层）
@@ -605,6 +607,13 @@ def main():
         rows.sort(key=lambda r: order.get(r.get("symbol"), 999))
 
     df = pd.DataFrame(rows)
+    # 次新股（K线不足60）单独标记：不参与排序/表格，附「次新·跳过」说明
+    if "new_listing" in df.columns:
+        _nl = df[df["new_listing"] == True]  # noqa: E712
+        for _, r in _nl.iterrows():
+            print(f"【次新·跳过】{r.get('symbol')}：{r.get('error')}", flush=True)
+        df = df[df["new_listing"] != True]  # noqa: E712
+        df = df.drop(columns=[c for c in ("new_listing", "bars") if c in df.columns])
     if "grade" in df:
         df = df.sort_values(["grade", "chg_pct"], ascending=[True, False])
     # 控制终端宽度：事件列只显示是否拦截

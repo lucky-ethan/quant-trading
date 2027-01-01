@@ -110,6 +110,8 @@ check("鹰派 → 利率乘数 0.85", _g_fed["fed_mult"] == 0.85)
 check("2 警告 × TIGHT × 鹰派 = 0.57", _g_fed["total_mult"] == 0.57, f"实际 {_g_fed['total_mult']}")
 check("未给 fed_stance 时按 1.0（向后兼容）",
       gates.evaluate({"sentiment_warnings": 2, "liquidity_level": "TIGHT"})["total_mult"] == 0.68)
+check("gates 默认含 fed 字段（fed_stance 可持久化）",
+      "fed_stance" in gates.DEFAULT and "fed_note" in gates.DEFAULT)
 
 # 2) 宏观快讯分类（确定性规则）
 import macro_fed as _mf

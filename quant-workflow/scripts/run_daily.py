@@ -455,26 +455,22 @@ def main():
     except Exception as e:
         print(f"[宏观] 取数失败：{type(e).__name__}: {e}", flush=True)
 
-    gate = gates.evaluate()
     if macro:
-        fed = macro.get("fed") or {}
-        gate["fed_stance"] = fed.get("stance", "UNKNOWN")
-        gate["fed_mult"] = macro.get("rates_mult", 1.0)
-        gate["notes"]["fed"] = fed.get("note", "")
-        if gate.get("sentiment_warnings") is not None and gate.get("liquidity_level") != "UNKNOWN":
-            from gates import SENTIMENT_MULT, LIQUIDITY_MULT
-            sm = SENTIMENT_MULT.get(gate["sentiment_warnings"], 1.0)
-            lm = LIQUIDITY_MULT.get(gate["liquidity_level"], 1.0)
-            gate["total_mult"] = round(sm * lm * gate["fed_mult"], 2)
-            t = gate["total_mult"]
-            gate["stance"] = ("可加仓" if t >= 1.05 else "正常" if t >= 0.9
-                              else "减仓" if t >= 0.6 else "显著降仓/空仓")
+        freq = macro.get("fed") or {}
+        # 写回配置（单一数据源）：gates.py 单独跑时也能看到鹰派乘数
+        try:
+            gates.set_fed(freq.get("stance", "UNKNOWN"), freq.get("note", ""))
+        except Exception as e:
+            print(f"[宏观] 写回 gates 失败：{type(e).__name__}: {e}", flush=True)
+
+    gate = gates.evaluate()
 
     report = build_report(mkt, rows, mom, gate=gate,
                           skip_audit=getattr(args, 'no_audit', False),
                           macro=macro)
     OUT.mkdir(parents=True, exist_ok=True)
-    stamp = datetime.now(ZoneInfo("Asia/Shanghai")).strftime("%Y-%m-%d")
+    # --date 给了就用它做文件名（补跑历史），否则用今天
+    stamp = args.date or datetime.now(ZoneInfo("Asia/Shanghai")).strftime("%Y-%m-%d")
     local = OUT / f"daily_{stamp}.md"
     local.write_text(report, encoding="utf-8")
 

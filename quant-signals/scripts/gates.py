@@ -51,12 +51,33 @@ DEFAULT = {
     "sentiment_note": "",
     "liquidity_level": "UNKNOWN",
     "liquidity_note": "",
+    "fed_stance": "UNKNOWN",
+    "fed_note": "",
+    "fed_updated": "",
     "updated": "",
 }
 
 # 美联储定调（2027-01-01 新增）：宏观利率层面 → 仓位乘数
 # 口径：与 sentiment / liquidity 同口径相乘；HAWKISH 压制高久期成长股估值
 FED_MULT = {"HAWKISH": 0.85, "NEUTRAL": 1.00, "DOVISH": 1.05}
+
+
+def set_fed(stance: str, note: str = "", market: str = "US") -> dict:
+    """把美联储定调写回配置文件（run_daily 每次调；有变动才落盘）。
+
+    2027-01-01 修复：此前 run_daily 只在内存里给 gate 打 fed_stance，
+    没有 save → 单独跑 gates.py 看到的是旧快照（12-02，无鹰派乘数）。
+    """
+    cfg = load(market)
+    new_stance = str(stance or "UNKNOWN").upper()
+    changed = cfg.get("fed_stance") != new_stance or cfg.get("fed_note") != note
+    if changed:
+        cfg["fed_stance"] = new_stance
+        cfg["fed_note"] = note
+        cfg["fed_updated"] = datetime.now().strftime("%Y-%m-%d %H:%M")
+        p = _cfg_path(market)
+        p.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
+    return cfg
 
 # 各市场的闸门指标说明（数据可得性不同，必须显式告知）
 MARKET_GATE_HINT = {
@@ -142,6 +163,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--set-sentiment", type=int, choices=range(0, 6), help="警告指标数 0-5")
     ap.add_argument("--set-liquidity", choices=["AMPLE", "NORMAL", "TIGHT", "CRITICAL"])
+    ap.add_argument("--set-fed", choices=["HAWKISH", "NEUTRAL", "DOVISH", "UNKNOWN"],
+                    help="美联储定调（宏观利率闸门 E）")
     ap.add_argument("--note", default="", help="本次更新的依据（两栏共用）")
     ap.add_argument("--note-sentiment", default="", help="情绪栏依据")
     ap.add_argument("--note-liquidity", default="", help="流动性栏依据")
@@ -157,7 +180,11 @@ def main():
     if args.set_liquidity:
         cfg["liquidity_level"] = args.set_liquidity
         cfg["liquidity_note"] = args.note_liquidity or args.note
-    if args.set_sentiment is not None or args.set_liquidity or args.reset:
+    if args.set_fed:
+        cfg["fed_stance"] = args.set_fed
+        cfg["fed_note"] = args.note_liquidity or args.note
+        cfg["fed_updated"] = datetime.now().strftime("%Y-%m-%d %H:%M")
+    if args.set_sentiment is not None or args.set_liquidity or args.set_fed or args.reset:
         save(cfg, args.market)
 
     r = evaluate(cfg, market=args.market)
