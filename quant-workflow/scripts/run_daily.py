@@ -455,6 +455,18 @@ def main():
     except Exception as e:
         print(f"[宏观] 取数失败：{type(e).__name__}: {e}", flush=True)
 
+    # 自动刷新流动性（FRED：净流动性/SOFR/USDJPY）→ 写 gates 的 auto_* 字段
+    try:
+        if macro_fed is not None:
+            print("[流动性] 自动测算净流动性/SOFR/USDJPY…", flush=True)
+            import liquidity_auto
+            _la = liquidity_auto.compute()
+            if _la.get("available"):
+                liquidity_auto.write_gates(_la)
+                print(f"[流动性] 自动档 {_la.get('auto_liquidity')}（{'; '.join(_la.get('notes') or [])[:80]}）", flush=True)
+    except Exception as e:
+        print(f"[流动性] ⚠️ 自动测算失败：{type(e).__name__}: {e}", flush=True)
+
     if macro:
         freq = macro.get("fed") or {}
         # 写回配置（单一数据源）：gates.py 单独跑时也能看到鹰派乘数

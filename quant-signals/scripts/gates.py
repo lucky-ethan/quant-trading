@@ -75,6 +75,8 @@ def set_fed(stance: str, note: str = "", market: str = "US") -> dict:
         cfg["fed_stance"] = new_stance
         cfg["fed_note"] = note
         cfg["fed_updated"] = datetime.now().strftime("%Y-%m-%d %H:%M")
+        # 注意：不动 updated —— 那是「人工周报（情绪/流动性）」的日期，
+        # 否则过期提示会失真（今天 2027-01-01 把 2026-12-02 的周报日期冲掉）
         p = _cfg_path(market)
         p.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
     return cfg
@@ -112,6 +114,18 @@ def save(cfg: dict, market: str = "US") -> None:
     p.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
+def _stale_days(updated: str) -> int | None:
+    """人工快照多少天没更新（None = 无法解析）。"""
+    try:
+        dt = datetime.strptime(str(updated)[:16], "%Y-%m-%d %H:%M")
+    except Exception:
+        try:
+            dt = datetime.strptime(str(updated)[:10], "%Y-%m-%d")
+        except Exception:
+            return None
+    return (datetime.now() - dt).days
+
+
 def evaluate(cfg: dict | None = None, market: str = "US") -> dict:
     """返回综合乘数与建议。未设置时按中性 1.0 处理，并标注 unknown。"""
     market = market.upper()
@@ -143,6 +157,16 @@ def evaluate(cfg: dict | None = None, market: str = "US") -> dict:
         "updated": cfg.get("updated", ""),
         "fed_stance": fed_stance,
         "fed_mult": fed_mult,
+        "auto": {
+            "liquidity": cfg.get("auto_liquidity"),
+            "note": cfg.get("auto_liquidity_note", ""),
+            "updated": cfg.get("auto_liquidity_updated", ""),
+            "sofr": cfg.get("auto_sofr"),
+            "usdjpy": cfg.get("auto_usdjpy"),
+            "net_liquidity_bn": cfg.get("auto_net_liquidity_bn"),
+        },
+        "manual_updated": cfg.get("manual_updated") or cfg.get("updated", ""),
+        "stale_days": _stale_days(cfg.get("manual_updated") or cfg.get("updated", "")),
         "notes": {
             "sentiment": cfg.get("sentiment_note", ""),
             "liquidity": cfg.get("liquidity_note", ""),
@@ -181,10 +205,9 @@ def main():
         cfg["liquidity_level"] = args.set_liquidity
         cfg["liquidity_note"] = args.note_liquidity or args.note
     if args.set_fed:
-        cfg["fed_stance"] = args.set_fed
-        cfg["fed_note"] = args.note_liquidity or args.note
-        cfg["fed_updated"] = datetime.now().strftime("%Y-%m-%d %H:%M")
-    if args.set_sentiment is not None or args.set_liquidity or args.set_fed or args.reset:
+        # 单独走 set_fed：不动 updated（那是人工周报日期）
+        set_fed(args.set_fed, args.note_liquidity or args.note, market=args.market)
+    if args.set_sentiment is not None or args.set_liquidity or args.reset:
         save(cfg, args.market)
 
     r = evaluate(cfg, market=args.market)

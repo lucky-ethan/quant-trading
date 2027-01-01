@@ -24,7 +24,8 @@ python3 quant-workflow/scripts/validate_report.py examples/nvda-thesis-20261229.
 echo "== [5/6] market_day 交易日自检 =="
 python3 -c "import sys; sys.path.insert(0,'quant-workflow/scripts'); import market_day as m; from datetime import date; assert not m.is_trading_day(date(2027,1,1))[0]; assert m.is_trading_day(date(2027,1,4))[0]; print('  节假日/周末判休市、交易日判开盘 ok')"
 
-echo "== [6/6] macro_fed 离线自检 =="
+echo "== [6/6] macro_fed / liquidity_auto 离线自检 =="
 python3 quant-core/scripts/macro_fed.py --offline --json | python3 -c "import json,sys; d=json.load(sys.stdin); assert d['fed']['stance'] in ('HAWKISH','DOVISH','NEUTRAL','UNKNOWN'); print('macro_fed offline ok:', d['fed']['stance'], d['rates_mult'])"
+python3 -c "import sys; sys.path.insert(0,'quant-core/scripts'); import liquidity_auto as la; assert la._chg_pct([('a',100.0),('b',90.0)],1)==-10.0; print('liquidity_auto 离线 ok')"
 
 echo "== CI 全部通过 =="

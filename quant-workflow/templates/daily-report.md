@@ -24,6 +24,11 @@
 {{#gate_detail}}
 - 情绪依据：{{gate_sentiment}}
 - 流动性依据：{{gate_liquidity}}
+{{#gate_auto}}
+- {{gate_auto}}
+{{/gate_auto}}{{#gate_stale}}
+- {{gate_stale}}
+{{/gate_stale}}
 - 更新于：{{gate_updated}}
 {{/gate_detail}}
 

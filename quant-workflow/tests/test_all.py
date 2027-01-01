@@ -396,6 +396,22 @@ check("仅低可信 → 需印证", t4["verdict"] == "需印证")
 check("无新闻 → 无数据", vf.news_trust([])["verdict"] == "无数据")
 
 
+# 6) 模板嵌套块（gate_detail 内嵌 gate_auto）
+_nest = _tpl.render("{{#gate_detail}}A{{#gate_auto}}B{{/gate_auto}}C{{/gate_detail}}",
+                    {"gate_detail": "1", "gate_auto": "X"})
+check("模板嵌套块：内层为真", _nest == "ABC", repr(_nest))
+_nest2 = _tpl.render("{{#gate_detail}}A{{#gate_auto}}B{{/gate_auto}}C{{/gate_detail}}",
+                     {"gate_detail": "1"})
+check("模板嵌套块：内层为空", _nest2 == "AC", repr(_nest2))
+
+# 7) 闸门自动流动性 + 过期天数
+_st = gates._stale_days("2020-01-01 00:00")
+check("stale_days 可算", _st is not None and _st > 1000, str(_st))
+_ev2 = gates.evaluate({"sentiment_warnings": 2, "liquidity_level": "TIGHT",
+                       "manual_updated": "2026-12-02 01:13", "auto_liquidity": "NORMAL"})
+check("evaluate 输出 auto 字段", _ev2["auto"]["liquidity"] == "NORMAL")
+check("manual_updated 与 updated 分离", _ev2["manual_updated"] == "2026-12-02 01:13")
+
 print("== 模板渲染 ==")
 import template as tpl
 

@@ -80,7 +80,16 @@ def build_report(mkt: dict, rows: list[dict], mom: dict | None = None,
             ctx["gate_sentiment"] = notes.get("sentiment") or "—"
             ctx["gate_liquidity"] = notes.get("liquidity") or "—"
             ctx["gate_fed"] = notes.get("fed") or "—"
-            ctx["gate_updated"] = gate.get("updated") or "—"
+            ctx["gate_updated"] = gate.get("manual_updated") or gate.get("updated") or "—"
+            auto = gate.get("auto") or {}
+            if auto.get("liquidity"):
+                ctx["gate_auto"] = (f"自动流动性 {auto.get('liquidity')}"
+                                    f"（SOFR {auto.get('sofr')}% / USDJPY {auto.get('usdjpy')}"
+                                    f" / 净流动性 {auto.get('net_liquidity_bn')}B，{auto.get('updated', '')}）")
+            sd = gate.get("stale_days")
+            if sd is not None and sd > 14:
+                ctx["gate_stale"] = (f"⚠️ 人工周报（情绪/流动性）已 {sd} 天未更新（{gate.get('manual_updated') or gate.get('updated', '')}）"
+                                     f"——建议跑 us-market-sentiment / macro-liquidity 并 gates.py 写入")
 
     # 各段落（传入已格式化文本）
     for key in ("trust_issues", "crowding", "events", "themes", "momentum",

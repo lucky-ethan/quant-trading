@@ -81,7 +81,9 @@ def render(template: str, ctx: dict) -> str:
             return "".join(parts)
         if not items:
             return ""
-        seg = _DOT.sub(lambda _: str(items), body)
+        # 块体内可能还有嵌套块（如 gate_detail 里嵌 gate_auto）：先递归渲染再返回
+        seg = render(body, ctx) if ("{{#" in body or "{{^" in body) else body
+        seg = _DOT.sub(lambda _: str(items), seg)
         return seg
 
     out = _SECTION_RE.sub(_block, out)
