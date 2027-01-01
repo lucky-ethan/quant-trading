@@ -241,6 +241,20 @@ def render(brief: dict) -> str:
     else:
         L.append("（今日无指标异动）")
 
+    macro = brief.get("macro") or []
+    if macro:
+        L += ["", "**宏观日历（美国 ★≥3，金十）：**", "",
+              "| 时间 | 星级 | 事件 | 实际 | 预期 | 前值 | 影响 |",
+              "|---|---|---|---|---|---|---|"]
+        for m in macro[:10]:
+            act = m.get("actual") if not m.get("pending") else "待公布"
+            L.append(f"| {m['time'][5:16]} | {'★'*m['star']} | {m['title'][:28]} | "
+                     f"{act if act not in (None, '', 'None') else '—'} | "
+                     f"{m.get('consensus') or '—'} | {m.get('previous') or '—'} | {m.get('affect') or '—'} |")
+        _pending = [m["title"] for m in macro if m.get("pending")]
+        if _pending:
+            L += ["", "待公布：" + "；".join(t[:24] for t in _pending[:3])]
+
     events = brief.get("events") or []
     if events:
         L += ["", "**事件提醒（来自 scan 事件闸门）：**", ""]
@@ -288,6 +302,55 @@ def collect_events(rows: list[dict]) -> list[dict]:
     return out
 
 
+def filter_calendar(items: list[dict], now: datetime | None = None,
+                    days_back: int = 3, days_ahead: int = 4) -> list[dict]:
+    """纯函数：从金十 calendar 条目筛「美国 ★≥3、窗口内、非库存/拍卖」事件（可离线测试）。"""
+    now = now or datetime.now()
+    lo = now - timedelta(days=days_back)
+    hi = now + timedelta(days=days_ahead)
+    out = []
+    for it in items or []:
+        t = str(it.get("title") or "")
+        if not t.startswith("美国"):
+            continue
+        star = int(it.get("star") or 0)
+        if star < 3:
+            continue
+        pt = str(it.get("pub_time") or "")
+        try:
+            dt = datetime.strptime(pt[:16], "%Y-%m-%d %H:%M")
+        except ValueError:
+            continue
+        if dt < lo or dt > hi:
+            continue
+        out.append({
+            "time": pt, "star": star, "title": t,
+            "actual": it.get("actual"), "consensus": it.get("consensus"),
+            "previous": it.get("previous"), "affect": it.get("affect_txt"),
+            "pending": it.get("actual") in (None, "", "None"),
+        })
+    # 只保留「对股市定价有意义」的类别：通胀/就业/央行/GDP/PMI/消费/零售；
+    # 去掉 EIA/API 库存、钻井、国债拍卖这类（噪音，占行数）
+    noise = re.compile(r"EIA|API|库存|钻井|拍卖|得标|投标|外国央行持有")
+    keep = [x for x in out if not noise.search(x["title"])]
+    keep.sort(key=lambda x: x["time"])
+    return keep[:12]
+
+
+def macro_calendar(days_back: int = 3, days_ahead: int = 4) -> list[dict]:
+    """金十财经日历里的「美国 ★≥3」宏观事件（已公布 + 待公布）。
+
+    2027-01-01 新增：日报需要「今天有没有 CPI/FOMC/非农」这类大盘级事件时间线；
+    数据源：jin10_client.list_calendar()（本周，含过去与未来）。
+    """
+    try:
+        import jin10_client as j10
+        items = j10.list_calendar()
+    except Exception:
+        return []
+    return filter_calendar(items, days_back=days_back, days_ahead=days_ahead)
+
+
 def build(hours: int = 24, with_news: bool = True) -> dict:
     names = _load_watchlist_names()
     rows, prev = [], {}
@@ -299,9 +362,11 @@ def build(hours: int = 24, with_news: bool = True) -> dict:
     prev = prev_snapshot(SIGNALS_LOG)
     moves = detect_moves(rows, prev_rows=prev)
     events = collect_events(rows)
+    macro = macro_calendar()
     raw_news = news_items(hours=hours) if with_news else None
     news = map_news(raw_news, names) if raw_news else []
-    return {"moves": moves, "events": events, "news": news, "n_rows": len(rows),
+    return {"moves": moves, "events": events, "macro": macro, "news": news,
+            "n_rows": len(rows),
             "news_available": raw_news is not None,
             "as_of": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")}
 

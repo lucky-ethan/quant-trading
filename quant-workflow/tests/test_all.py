@@ -164,6 +164,14 @@ try:
     _mv3 = _db.detect_moves([{"symbol": "Z.US", "close": 10.0, "chg_pct": 0.2, "atr": 1.0,
                               "rsi14": 50, "volume_ratio": 2.1}])
     check("异动：量比 ≥1.8 触发", bool(_mv3) and any("量比" in t for t in _mv3[0]["tags"]))
+    _cal = _db.filter_calendar([
+        {"title": "美国12月CPI年率", "star": 4, "pub_time": "2027-01-02 21:30", "actual": None},
+        {"title": "美国至12月25日当周EIA原油库存", "star": 4, "pub_time": "2027-01-02 23:30", "actual": 496},
+        {"title": "日本CPI", "star": 4, "pub_time": "2027-01-02 07:30", "actual": 2.5},
+    ], now=__import__("datetime").datetime(2027, 1, 2, 12))
+    check("宏观日历：只留美国非库存事件", len(_cal) == 1 and _cal[0]["title"].startswith("美国12月CPI"))
+    check("宏观日历：待公布标记", _cal and _cal[0]["pending"] is True)
+
     _evs = _db.collect_events([{"symbol": "X.US", "event_reasons": ["新闻密集：近48h 40 条"],
                                 "event_news_burst": True, "event_block_new": False},
                                {"symbol": "Y.US", "error": "次新股"}])
