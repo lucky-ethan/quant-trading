@@ -743,10 +743,26 @@ def main():
                     print(f"[预期与筹码] {sym} 失败：{type(e).__name__}: {str(e)[:100]}")
     out = BASE / "output" / "scan_latest.json"
     out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(json.dumps({"market": mkt, "rows": rows}, ensure_ascii=False,
-                              indent=2, default=str), encoding="utf-8")
+    # 保护（2027-01-01）：单只/少量 --symbols 调试不要把全池快照覆盖成 1 行
+    # （daily_brief 读 scan_latest，被覆盖后「今日重要变化」就只剩这几只）
+    payload = json.dumps({"market": mkt, "rows": rows}, ensure_ascii=False,
+                         indent=2, default=str)
+    _full = bool(args.watchlist) or (not args.symbols)
+    _n_old = 0
+    if out.exists():
+        try:
+            _n_old = len(json.loads(out.read_text(encoding="utf-8")).get("rows") or [])
+        except Exception:
+            _n_old = 0
+    if _full or len(rows) >= _n_old:
+        out.write_text(payload, encoding="utf-8")
+        print(f"已保存：{out}")
+    else:
+        part = BASE / "output" / "scan_partial.json"
+        part.write_text(payload, encoding="utf-8")
+        print(f"已保存（部分扫描，未覆盖全池快照）：{part}")
     log = append_signal_log(rows, mkt)
-    print(f"\n已保存：{out}\n已留痕：{log}")
+    print(f"已留痕：{log}")
 
 
 if __name__ == "__main__":

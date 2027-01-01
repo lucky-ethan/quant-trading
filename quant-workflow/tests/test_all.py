@@ -164,6 +164,11 @@ try:
     _mv3 = _db.detect_moves([{"symbol": "Z.US", "close": 10.0, "chg_pct": 0.2, "atr": 1.0,
                               "rsi14": 50, "volume_ratio": 2.1}])
     check("异动：量比 ≥1.8 触发", bool(_mv3) and any("量比" in t for t in _mv3[0]["tags"]))
+    _evs = _db.collect_events([{"symbol": "X.US", "event_reasons": ["新闻密集：近48h 40 条"],
+                                "event_news_burst": True, "event_block_new": False},
+                               {"symbol": "Y.US", "error": "次新股"}])
+    check("事件提醒：收集 burst 行并跳过 error 行",
+          len(_evs) == 1 and _evs[0]["symbol"] == "X.US" and _evs[0]["burst"])
     # 美联储要点过滤：房贷/券商观点不进 bullets
     _fed_items = [
         {"time": "2027-01-01T06:00", "content": "【美国30年期房贷利率升至7.25%】房地美公布"},

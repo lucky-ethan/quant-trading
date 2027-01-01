@@ -241,6 +241,21 @@ def render(brief: dict) -> str:
     else:
         L.append("（今日无指标异动）")
 
+    events = brief.get("events") or []
+    if events:
+        L += ["", "**事件提醒（来自 scan 事件闸门）：**", ""]
+        for e in events[:10]:
+            mark = "🚫禁止新开" if e.get("block_new") else ("📰新闻密集" if e.get("burst") else "⚠️关注")
+            # 每条 reasons 去重并截短；最多 3 条，避免行太长
+            seen = []
+            for r in e["reasons"]:
+                r = r.split(" → ")[0][:60]
+                r = r.replace("新闻密集：新闻密集：", "新闻密集：")
+                if r not in seen:
+                    seen.append(r)
+            label = "📰密集" if e.get("burst") else ("🚫禁止新开" if e.get("block_new") else "⚠️关注")
+            L.append(f"- **{e['symbol']}** {label}：" + "；".join(seen[:3]))
+
     news = brief.get("news") or []
     if news:
         L += ["", "| 时间 | 新闻（摘要） | 方向 | 影响标的 |", "|---|---|---|---|"]
@@ -254,6 +269,25 @@ def render(brief: dict) -> str:
     return "\n".join(L)
 
 
+def collect_events(rows: list[dict]) -> list[dict]:
+    """把 scan 已算好的 event_reasons 收成「事件提醒」（新闻密集 / 指数事件 / 财报临近）。
+
+    2027-01-01 新增：这批信息在 scan 里已经算好（events.check），但 daily_brief 之前没用。
+    """
+    out = []
+    for r in rows or []:
+        if r.get("error"):
+            continue
+        reasons = r.get("event_reasons") or []
+        if not reasons:
+            continue
+        out.append({"symbol": r.get("symbol"),
+                    "burst": bool(r.get("event_news_burst")),
+                    "block_new": bool(r.get("event_block_new")),
+                    "reasons": reasons[:3]})
+    return out
+
+
 def build(hours: int = 24, with_news: bool = True) -> dict:
     names = _load_watchlist_names()
     rows, prev = [], {}
@@ -264,9 +298,10 @@ def build(hours: int = 24, with_news: bool = True) -> dict:
         rows = []
     prev = prev_snapshot(SIGNALS_LOG)
     moves = detect_moves(rows, prev_rows=prev)
+    events = collect_events(rows)
     raw_news = news_items(hours=hours) if with_news else None
     news = map_news(raw_news, names) if raw_news else []
-    return {"moves": moves, "news": news, "n_rows": len(rows),
+    return {"moves": moves, "events": events, "news": news, "n_rows": len(rows),
             "news_available": raw_news is not None,
             "as_of": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")}
 
