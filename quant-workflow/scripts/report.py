@@ -84,7 +84,7 @@ def build_report(mkt: dict, rows: list[dict], mom: dict | None = None,
 
     # 各段落（传入已格式化文本）
     for key in ("trust_issues", "crowding", "events", "themes", "momentum",
-                "actions", "macro_rates"):
+                "actions", "macro_rates", "daily_brief"):
         v = extra.get(key)
         if isinstance(v, list):
             v = "\n".join(v)

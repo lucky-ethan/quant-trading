@@ -8,7 +8,7 @@
 
 | 时间 | 做什么 | 命令 / 看什么 | 通过条件 |
 |---|---|---|---|
-| **06:00**（美股收盘后，自动） | 日报 + 扫观察池 + 跟踪 open 卡 | `run_daily.py --universe core` · `scan.py --watchlist all` · `journal.py track` · 候选→`expectation.py` + `yf_options.py` → 起草观点卡 | 无候选就不出卡（不硬凑） |
+| **06:00**（美股收盘后，自动；**仅美股交易日**，周末/美国假日自动跳过） | 日报 + 扫观察池 + 跟踪 open 卡 | 先 `market_day.py -q`（退出码 1 = 休市）→ `run_daily.py --universe core` · `scan.py --watchlist all` · `journal.py track` · 候选→`expectation.py` + `yf_options.py` → 起草观点卡 | 无候选就不出卡（不硬凑） |
 | **开盘前**（夏令时 21:30 / 冬令时 22:30） | 看今天要动手的卡：是否进入入场区间 / 距止损多远 | `journal.py track` | 进入区间才考虑 `fill`；没进区间不动 |
 | **盘中**（仅事件日） | 15m 确认：9:30–10:30 ET，15m 收盘破 L1 + 量比 ≥1.5；不追跳空 | `event_levels.py` 的 L1–L3 | 不确认不动；分数批 1/3 |
 | **收盘后** | 记 `fill` / `cancel`；到期 `review` | `journal.py fill <id> --entry <价>` / `cancel <id> --reason` | 有成交必记；没成交写原因 |

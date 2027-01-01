@@ -180,6 +180,19 @@ def _actions_for_regime(regime: str) -> list[str]:
             "3. 用盘口确认支撑是否有效。"]
 
 
+def _daily_brief_section() -> str:
+    """今日重要变化：指标异动 + 新闻 + 影响标的（2027-01-01 新增）。"""
+    try:
+        import daily_brief
+    except Exception:
+        return ""
+    try:
+        b = daily_brief.build()
+        return daily_brief.render(b)
+    except Exception as e:
+        return f"（今日重要变化生成失败：{type(e).__name__}）"
+
+
 def build_report(mkt: dict, rows: list[dict], mom: dict | None,
                  skip_audit: bool = False,
                  gate: dict | None = None,
@@ -196,6 +209,7 @@ def build_report(mkt: dict, rows: list[dict], mom: dict | None,
             extra["actions"] = _actions_for(mkt.get("regime", "NEUTRAL"), macro)
             if macro:
                 extra["macro_rates"] = macro_fed.render_markdown(macro)
+            extra["daily_brief"] = _daily_brief_section()
             return _rep.build_report(mkt, rows, mom, gate=gate, extra=extra)
     except Exception as e:
         import sys
@@ -331,9 +345,12 @@ def build_report(mkt: dict, rows: list[dict], mom: dict | None,
     else:
         lines.append("（未启用）")
 
+    lines += ["", "## 七、今日重要变化（指标异动 + 新闻 + 影响标的）", "",
+              _daily_brief_section() or "（无）", ""]
+
     lines += [
         "",
-        "## 七、今日动作清单",
+        "## 八、今日动作清单",
         "",
     ]
 
@@ -363,7 +380,25 @@ def main():
     ap.add_argument("--no-audit", action="store_true", dest="no_audit",
                     help="跳过数据审计/拥挤度/主题（省约 5 分钟）")
     ap.add_argument("--workers", type=int, default=4, help="并发处理标的数")
+    ap.add_argument("--force", action="store_true",
+                    help="非美股交易日也强制跑（默认：周末/美国假日直接跳过）")
+    ap.add_argument("--date", default=None,
+                    help="判定交易日用的日期 YYYY-MM-DD（默认：纽约今天；补跑历史用）")
     args = ap.parse_args()
+
+    # 交易日闸门（2027-01-01 新增）：周末 + 美国法定假日休市 → 不产空日报
+    try:
+        import market_day
+        from datetime import date as _date
+        _d = _date.fromisoformat(args.date) if args.date else None
+        _ok, _why = market_day.is_trading_day(_d)
+        if not _ok and not args.force:
+            print(f"[休市] {_why} → 跳过本次日报（--force 可强制）", flush=True)
+            return
+    except ImportError:
+        pass
+    except Exception as e:
+        print(f"[日历] 交易日判断失败，继续运行：{type(e).__name__}: {e}", flush=True)
 
     p = get_provider()
     mkt = scan.market_context(p)

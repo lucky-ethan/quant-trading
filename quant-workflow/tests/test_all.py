@@ -133,7 +133,36 @@ _t = "{{#gate_line}}G:{{gate_line}}\n{{/gate_line}}{{#gate_warn}}WARN{{/gate_war
 _o = _tpl.render(_t, {"gate_line": "情绪警告 2/5 = ×0.68", "gate_warn": ""})
 check("条件块字符串值只渲染一次", _o.count("G:") == 1 and "WARN" not in _o, repr(_o[:60]))
 
-# 5) regime：利率逆风只降置信度，不改标签
+# 5.5) 交易日闸门（2027-01-01）：周末/美国假日跳过
+try:
+    import market_day as _md
+    _ok = _md.is_trading_day
+    check("2027-01-01 元旦 → 非交易日", _ok(__import__("datetime").date(2027, 1, 1))[0] is False)
+    check("2027-01-04 周一 → 交易日", _ok(__import__("datetime").date(2027, 1, 4))[0] is True)
+    check("周六 → 非交易日", _ok(__import__("datetime").date(2027, 1, 2))[0] is False)
+    check("2027-11-25 感恩节 → 非交易日", _ok(__import__("datetime").date(2027, 11, 25))[0] is False)
+    _prev = _md.prev_trading_day(__import__("datetime").date(2027, 1, 4))
+    check("上一交易日：1/4 → 12/31", str(_prev) == "2026-12-31", str(_prev))
+except ImportError:
+    check("market_day 可导入", False)
+
+# 5.6) daily_brief：异动检测 + 新闻映射 + 缩写词边界
+try:
+    import daily_brief as _db
+    _mv = _db.detect_moves([{"symbol": "X.US", "close": 100.0, "chg_pct": 5.0, "atr": 2.0, "rsi14": 75}])
+    check("异动：涨跌≥3% 触发", any("涨跌" in t for t in _mv[0]["tags"]) if _mv else False)
+    _mv2 = _db.detect_moves([{"symbol": "Y.US", "close": 100.0, "chg_pct": 0.5, "atr": 2.0, "rsi14": 50}])
+    check("异动：小额波动不触发", _mv2 == [])
+    _names = {"ANT.US": "Anthropic", "NVDA.US": "英伟达"}
+    _nm = _db.map_news([{"time": "2027-01-01T10:00", "content": "印尼 Danantara 主权基金发布新规"}], _names)
+    check("新闻映射：缩写不再误命中 ANT", all("ANT.US" not in x["symbols"] for x in _nm))
+    _nm2 = _db.map_news([{"time": "2027-01-01T10:00", "content": "英伟达发布新芯片，英伟达上调指引"}], _names)
+    check("新闻映射：中文名命中", bool(_nm2) and "NVDA.US" in _nm2[0]["symbols"])
+    check("新闻方向：上调 → 利多", _nm2 and _nm2[0]["direction"] == "利多")
+except ImportError:
+    check("daily_brief 可导入", False)
+
+# 6) regime：利率逆风只降置信度，不改标签
 _rd = make_df([100 + i for i in range(80)])
 import regime as _rg
 _r0 = _rg.detect(_rd, vix=15)

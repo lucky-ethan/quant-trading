@@ -474,7 +474,21 @@ def main():
     ap.add_argument("--expectation", action="store_true",
                     help="附加「预期与筹码」摘要（Finnhub：分析师预期迁移/内部人/财报 surprise；"
                          "需 FINNHUB_API_KEY；单标的美股默认开启；2026-12-29 新增）")
+    ap.add_argument("--force", action="store_true",
+                    help="美股休市日也强制扫描（默认：周末/美国假日跳过）")
     args = ap.parse_args()
+
+    if args.market == "US" and not args.force:
+        try:
+            import market_day
+            _ok, _why = market_day.is_trading_day()
+            if not _ok:
+                print(f"[休市] {_why} → 跳过扫描（--force 可强制）", flush=True)
+                return
+        except ImportError:
+            pass
+        except Exception:
+            pass
 
     p = get_provider()
     mkt = market_context(p, args.market)

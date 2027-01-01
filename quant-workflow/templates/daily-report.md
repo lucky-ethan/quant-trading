@@ -51,7 +51,11 @@
 
 {{momentum}}{{^momentum}}（未启用）{{/momentum}}
 
-## 八、今日动作清单
+## 八、今日重要变化（指标异动 + 新闻 + 影响标的）
+
+{{daily_brief}}
+
+## 九、今日动作清单
 
 {{actions}}{{^actions}}（无）{{/actions}}
 
