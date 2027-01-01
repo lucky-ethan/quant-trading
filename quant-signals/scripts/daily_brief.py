@@ -105,7 +105,8 @@ def detect_moves(rows: list[dict], prev_rows: dict[str, dict] | None = None,
     prev_rows: {symbol: 昨天那行}（可缺；缺时只做阈值判断，不做穿越判断）
     """
     # 阈值：涨跌幅绝对值 ≥3%，或 ≥1 倍 ATR（当日波动相对自身常态异常），RSI 极端
-    th = {"chg_pct": 3.0, "atr_mult": 1.0, "rsi_hi": 70, "rsi_lo": 30}
+    th = {"chg_pct": 3.0, "atr_mult": 1.0, "rsi_hi": 70, "rsi_lo": 30,
+          "vol_ratio": 1.8}
     th.update(thresholds or {})
     out = []
     for r in rows:
@@ -124,6 +125,9 @@ def detect_moves(rows: list[dict], prev_rows: dict[str, dict] | None = None,
             tags.append(f"涨跌 {chg:+.1f}% ≥±{th['chg_pct']:.0f}%")
         if chg is not None and atr_pct and abs(chg) >= th["atr_mult"] * atr_pct:
             tags.append(f"|涨跌| {abs(chg):.1f}% ≥ 1×ATR（ATR {atr_pct:.1f}%）")
+        vr = r.get("volume_ratio")
+        if vr is not None and vr >= th["vol_ratio"]:
+            tags.append(f"量比 {vr:.1f}（≥{th['vol_ratio']}）")
         rsi = r.get("rsi14")
         if rsi is not None and rsi >= th["rsi_hi"]:
             tags.append(f"RSI {rsi:.0f} 超买")

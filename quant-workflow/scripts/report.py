@@ -26,9 +26,15 @@ def _md_table(rows: list[dict], cols: list[str]) -> str:
     cols = [c for c in cols if c in rows[0]]
     out = ["| " + " | ".join(cols) + " |",
            "|" + "|".join(["---"] * len(cols)) + "|"]
+    skipped = []
     for r in rows:
+        if r.get("error"):
+            skipped.append(f"  - {r.get('symbol')}：{r.get('error')}")
+            continue
         vals = ["" if r.get(c) is None else str(r.get(c)) for c in cols]
         out.append("| " + " | ".join(vals) + " |")
+    if skipped and len(out) > 2:
+        out += ["", "（未出信号：）"] + skipped
     return "\n".join(out)
 
 

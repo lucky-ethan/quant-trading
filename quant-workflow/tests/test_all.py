@@ -161,6 +161,20 @@ try:
     _nm2 = _db.map_news([{"time": "2027-01-01T10:00", "content": "英伟达发布新芯片，英伟达上调指引"}], _names)
     check("新闻映射：中文名命中", bool(_nm2) and "NVDA.US" in _nm2[0]["symbols"])
     check("新闻方向：上调 → 利多", _nm2 and _nm2[0]["direction"] == "利多")
+    _mv3 = _db.detect_moves([{"symbol": "Z.US", "close": 10.0, "chg_pct": 0.2, "atr": 1.0,
+                              "rsi14": 50, "volume_ratio": 2.1}])
+    check("异动：量比 ≥1.8 触发", bool(_mv3) and any("量比" in t for t in _mv3[0]["tags"]))
+    # 美联储要点过滤：房贷/券商观点不进 bullets
+    _fed_items = [
+        {"time": "2027-01-01T06:00", "content": "【美国30年期房贷利率升至7.25%】房地美公布"},
+        {"time": "2027-01-01T06:00", "content": "【美联储1月加息25个基点的概率为87.3%】CME 美联储观察"},
+        {"time": "2027-01-01T06:00", "content": "德银：美联储12月会议纪要料无太多新信息"},
+    ]
+    _cls = _mf.classify_fed_items(_fed_items)
+    check("美联储要点：排除房贷/券商观点",
+          all("房贷" not in b and "德银" not in b for b in _cls["bullets"]),
+          str(_cls["bullets"]))
+    check("美联储要点：保留 CME 概率条", any("加息25个基点的概率" in b for b in _cls["bullets"]))
 except ImportError:
     check("daily_brief 可导入", False)
 

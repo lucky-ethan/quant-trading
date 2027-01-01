@@ -270,12 +270,18 @@ def build_report(mkt: dict, rows: list[dict], mom: dict | None,
         header = "| " + " | ".join(cols) + " |"
         sep = "|" + "|".join(["---"] * len(cols)) + "|"
         lines += [header, sep]
+        _skipped = []
         for r in rows:
+            if r.get("error"):
+                _skipped.append(f"  - {r.get('symbol')}：{r.get('error')}")
+                continue
             vals = []
             for c in cols:
                 v = r.get(c, "")
                 vals.append("" if v is None else str(v))
             lines.append("| " + " | ".join(vals) + " |")
+        if _skipped:
+            lines += ["", "（未出信号：）"] + _skipped
     else:
         lines.append("（无数据）")
 

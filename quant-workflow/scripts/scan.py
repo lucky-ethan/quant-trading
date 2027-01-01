@@ -214,6 +214,17 @@ def analyze_symbol(provider, symbol: str, mkt: dict, deep: bool = False,
     close = float(last["close"])
     chg = (close / float(e["close"].iloc[-2]) - 1) * 100 if len(e) > 1 else 0.0
 
+    # 量比（当日量 / 20 日均量）——daily_brief 的「量比异动」用它
+    vol_ratio = None
+    try:
+        if "volume" in df.columns:
+            _v = pd.to_numeric(df["volume"], errors="coerce").astype(float)
+            _m = float(_v.tail(20).mean())
+            if _m > 0:
+                vol_ratio = round(float(_v.iloc[-1]) / _m, 2)
+    except Exception:
+        vol_ratio = None
+
     out = {
         "symbol": symbol,
         "close": round(close, 2),
@@ -225,6 +236,7 @@ def analyze_symbol(provider, symbol: str, mkt: dict, deep: bool = False,
         "atr": round(float(last["atr"]), 2) if pd.notna(last["atr"]) else None,
         "liquidity": "OK" if liq["pass"] else "LOW",
         "pressure": round(mf.buy_sell_pressure(df)["pressure"], 2),
+        "volume_ratio": vol_ratio,
         "data_ok": integ["ok"],
     }
 

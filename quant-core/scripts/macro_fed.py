@@ -119,17 +119,27 @@ def classify_fed_items(items: list[dict], hours: int = 72) -> dict:
     else:
         stance = "UNKNOWN"
 
-    # 优先展示「美联储本身」的鹰/鸽条目（排除公司/行业新闻），再补按标的级条目
+    # 要点只留「美联储政策本身」：政策决议/纪要/点阵图/利率路径/CME 概率。
+    # 排除：券商观点（德银/巴克莱…）、房贷利率、大宗/股市热图等周边新闻
     def _one(t: str) -> str:
         return " ".join(str(t).split())[:150]
-    core_kw = ["美联储", "fomc", "会议纪要", "点阵图", "加息", "降息", "议息", "联邦基金"]
+    is_fed_policy = re.compile(
+        r"美联储|fomc|联邦公开市场委员会|会议纪要|点阵图|联邦基金|政策利率|中性利率|"
+        r"cmi|CME.{0,6}美联储观察|加息概率|降息概率")
+    peripheral = re.compile(r"房贷|抵押贷款|券商|德银|巴克莱|高盛观点|热图|股市|大宗|金价|油价|铜价|"
+                            r"净多单|净空单|晴雨表|数据库|订阅|欢迎前往|点击阅读|点击查看")
     tops = [(dt, t) for dt, t in picked
-            if _text_has(t, core_kw)
-            and any(k in t for k in ("加息", "降息", "鹰派", "鸽派", "会议纪要", "点阵图", "利率路径", "中性利率"))
+            if is_fed_policy.search(t) and not peripheral.search(t)
+            and len(t) <= 400
+            and any(k in t for k in ("加息", "降息", "鹰派", "鸽派", "会议纪要", "点阵图",
+                                      "利率路径", "中性利率", "议息", "维持利率", "概率"))]
+    # 不够 3 条时按时间补（仍要求 policy 命中）
+    rest = [(dt, t) for dt, t in picked
+            if (dt, t) not in tops and is_fed_policy.search(t) and not peripheral.search(t)
             and len(t) <= 400]
-    rest = [(dt, t) for dt, t in picked if (dt, t) not in tops]
-    bullets = [_one(t) for _, t in (tops + rest)[:5]]
-    dates = [dt.strftime("%m-%d %H:%M") for dt, _ in (tops + rest)[:5] if dt is not None]
+    chosen = (tops + rest)[:5]
+    bullets = [_one(t) for _, t in chosen]
+    dates = [dt.strftime("%m-%d %H:%M") for dt, _ in chosen if dt is not None]
     if stance == "UNKNOWN":
         note = f"近 {hours}h 未取到美联储相关快讯（可能接口不可达），按中性处理"
     else:
