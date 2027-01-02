@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import threading
 import time
@@ -286,15 +287,364 @@ class CSVProvider(DataProvider):
 # ---------------------------------------------------------------- 预留
 
 class YFinanceProvider(DataProvider):
-    """预留：pip install yfinance 后实现。"""
+    """yfinance 备用源（2027-01-02 实现）：
+
+    - 只做日/周/月 K 线（Yahoo 历史可回溯多年，但非官方接口、延迟/限流）；
+    - quote 用最近 2 根日线收盘算涨跌幅（轻量，仅降级时用）；
+    - 无新闻 / 盘口 / 实时。主源（Longbridge）挂了时由 FallbackProvider 自动切过来。
+    """
 
     name = "yfinance"
+    _INTERVAL = {"day": "1d", "week": "1wk", "month": "1mo"}
+
+    def __init__(self, **kw):
+        self._mem: dict = {}
+
+    @staticmethod
+    def _yf_symbol(symbol: str) -> str:
+        s = str(symbol).strip().upper()
+        if s.endswith(".US"):
+            return s[:-3]
+        if s.endswith(".SH"):
+            return s[:-3] + ".SS"
+        if s.endswith(".HK"):
+            return s[:-3].lstrip("0").zfill(4) + ".HK"
+        return s
+
+    def kline(self, symbol: str, period: str = "day", count: int = 250, **kw):
+        p = _PERIOD_ALIAS.get(str(period).lower(), str(period).lower())
+        iv = self._INTERVAL.get(p)
+        if not iv:
+            raise DataError(f"yfinance 备用源只支持日/周/月 K 线（收到 {period}）")
+        key = (symbol, iv, int(count))
+        if key in self._mem:
+            return self._mem[key].copy()
+        try:
+            import yfinance as _yf
+        except Exception as e:  # noqa: BLE001
+            raise DataError(f"yfinance 未安装，无法降级：{type(e).__name__}") from e
+        sym = self._yf_symbol(symbol)
+        try:
+            h = _yf.Ticker(sym).history(period="max", interval=iv, auto_adjust=True)
+        except Exception as e:  # noqa: BLE001
+            raise DataError(f"yfinance {symbol} 取数失败：{type(e).__name__}: {str(e)[:80]}") from e
+        if h is None or len(h) == 0:
+            raise DataError(f"yfinance {symbol} 无数据")
+        df = h.rename(columns=str.lower)
+        cols = [c for c in ("open", "high", "low", "close", "volume") if c in df.columns]
+        if "close" not in cols:
+            raise DataError(f"yfinance {symbol} 返回缺少 close 列")
+        df = df[cols].copy()
+        idx = pd.to_datetime(df.index)
+        if getattr(idx, "tz", None) is not None:
+            idx = idx.tz_localize(None)
+        df.index = idx
+        df = df.sort_index().tail(int(count)).dropna(subset=["close"])
+        if df.empty:
+            raise DataError(f"yfinance {symbol} 清洗后为空")
+        self._mem[key] = df
+        return df.copy()
 
     def quote(self, symbols):
-        raise DataError("YFinanceProvider 尚未实现（预留接口）")
+        out = []
+        for s in symbols:
+            try:
+                df = self.kline(s, "day", 5)
+            except DataError:
+                continue
+            last = float(df["close"].iloc[-1])
+            prev = float(df["close"].iloc[-2]) if len(df) > 1 else last
+            out.append({"symbol": s, "last": round(last, 4), "prev_close": round(prev, 4),
+                        "change_pct": round((last / prev - 1) * 100, 2) if prev else 0.0,
+                        "source": "yfinance"})
+        if not out:
+            raise DataError("yfinance 备用源取不到任何报价")
+        return out
 
-    def kline(self, symbol, period="day", count=250):
-        raise DataError("YFinanceProvider 尚未实现（预留接口）")
+
+class EastmoneyProvider(DataProvider):
+    """东方财富备用源（2027-01-02 实现）：美股日线（前复权）+ 简易报价。
+
+    为什么不用只有 yfinance：2027-01-01 Longbridge 挂掉同日 Yahoo 也在限流（yf_options 12-31 已被 429），
+    只挂一个备用源等于没兜底。东财 push2his 接口实测稳定、无需 key、返回最近 1000 根日线
+    （字段 date,open,close,high,low,volume），是当前环境下真正可用的日线兜底。
+    市场编号：105=NASDAQ（NVDA/AAPL/QQQ）、106=NYSE（JPM）、107=AMEX/Arca（SPY/XLK）→ 自动探测并缓存。
+    """
+
+    name = "eastmoney"
+    _MKTS = (105, 106, 107)
+
+    def __init__(self, **kw):
+        self._secid_cache: dict = {}
+        self._mem: dict = {}
+        self._down = False          # 本轮探测全失败（网络级）→ 后续直接跳过，避免每个标的都等 3×8s
+
+    @staticmethod
+    def _code(symbol: str) -> str:
+        s = str(symbol).strip().upper()
+        if s.endswith(".US"):
+            return s[:-3]
+        raise DataError(f"eastmoney 备用源只支持美股 .US（收到 {symbol}）")
+
+    def _secid(self, symbol: str) -> str:
+        if self._down:
+            raise DataError("eastmoney 备用源本轮不可用（网络级失败）")
+        if symbol in self._secid_cache:
+            return self._secid_cache[symbol]
+        code = self._code(symbol)
+        import urllib.request
+        net_err = 0
+        for m in self._MKTS:
+            secid = f"{m}.{code}"
+            url = ("https://push2his.eastmoney.com/api/qt/stock/kline/get?"
+                   f"secid={secid}&klt=101&fqt=1&lmt=1&end=20500101&fields1=f1,f2,f3&fields2=f51,f52")
+            try:
+                req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+                raw = urllib.request.urlopen(req, timeout=8).read().decode("utf-8", "replace")
+                d = json.loads(raw)
+                if (d.get("data") or {}).get("klines"):
+                    self._secid_cache[symbol] = secid
+                    return secid
+            except Exception:  # noqa: BLE001
+                net_err += 1
+                continue
+        if net_err >= len(self._MKTS):
+            self._down = True
+            raise DataError("eastmoney 备用源本轮不可用（3 个市场编号都连接失败）")
+        raise DataError(f"eastmoney 找不到 {symbol}（105/106/107 都无数据）")
+
+    def kline(self, symbol: str, period: str = "day", count: int = 250, **kw):
+        p = _PERIOD_ALIAS.get(str(period).lower(), str(period).lower())
+        if p != "day":
+            raise DataError(f"eastmoney 备用源只支持日线（收到 {period}）")
+        key = (symbol, int(count))
+        if key in self._mem:
+            return self._mem[key].copy()
+        secid = self._secid(symbol)
+        import urllib.request
+        want = max(1, min(int(count), 1000))
+        url = ("https://push2his.eastmoney.com/api/qt/stock/kline/get?"
+               f"secid={secid}&klt=101&fqt=1&lmt={want}&end=20500101"
+               "&fields1=f1,f2,f3&fields2=f51,f52,f53,f54,f55,f56")
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+            raw = urllib.request.urlopen(req, timeout=15).read().decode("utf-8", "replace")
+            d = json.loads(raw)
+            kl = (d.get("data") or {}).get("klines") or []
+        except Exception as e:  # noqa: BLE001
+            raise DataError(f"eastmoney {symbol} 取数失败：{type(e).__name__}: {str(e)[:80]}") from e
+        if not kl:
+            raise DataError(f"eastmoney {symbol} 无日线数据")
+        rows = []
+        for line in kl:
+            parts = str(line).split(",")
+            if len(parts) < 6:
+                continue
+            # 字段：date, open, close, high, low, volume
+            rows.append((parts[0], float(parts[1]), float(parts[3]), float(parts[4]),
+                         float(parts[2]), float(parts[5])))
+        if not rows:
+            raise DataError(f"eastmoney {symbol} 日线解析为空")
+        df = pd.DataFrame(rows, columns=["date", "open", "high", "low", "close", "volume"])
+        df["date"] = pd.to_datetime(df["date"])
+        df = df.set_index("date").sort_index().tail(int(count))
+        self._mem[key] = df
+        return df.copy()
+
+    def quote(self, symbols):
+        out = []
+        for s in symbols:
+            try:
+                df = self.kline(s, "day", 5)
+            except DataError:
+                continue
+            last = float(df["close"].iloc[-1])
+            prev = float(df["close"].iloc[-2]) if len(df) > 1 else last
+            out.append({"symbol": s, "last": round(last, 4), "prev_close": round(prev, 4),
+                        "change_pct": round((last / prev - 1) * 100, 2) if prev else 0.0,
+                        "source": "eastmoney"})
+        if not out:
+            raise DataError("eastmoney 备用源取不到任何报价")
+        return out
+
+
+class TencentProvider(DataProvider):
+    """腾讯行情备用源（2027-01-02 实现）：**只做实时报价快照**（qt.gtimg.cn，无需 key）。
+
+    实测 2027-01-01 Longbridge 全天失联时腾讯行情仍可用（仅东财/南向等接口不可达）。
+    不提供历史 K 线（腾讯美股日线只返回首尾两根，不能当历史用）→ kline 明确抛错。
+    """
+
+    name = "tencent"
+
+    @staticmethod
+    def _qcode(symbol: str) -> str:
+        s = str(symbol).strip().upper()
+        if s.endswith(".US"):
+            return "us" + s[:-3]
+        if s.endswith(".HK"):
+            return "hk" + s[:-3].zfill(5)
+        if s.endswith(".SH"):
+            return "sh" + s[:-3]
+        if s.endswith(".SZ"):
+            return "sz" + s[:-3]
+        return s
+
+    def kline(self, symbol, period="day", count=250, **kw):
+        raise DataError("tencent 备用源不提供历史 K 线（只做实时报价兜底）")
+
+    def quote(self, symbols):
+        import urllib.request
+        out = []
+        for s in symbols:
+            code = self._qcode(s)
+            try:
+                req = urllib.request.Request(f"https://qt.gtimg.cn/q={code}",
+                                             headers={"User-Agent": "Mozilla/5.0"})
+                raw = urllib.request.urlopen(req, timeout=8).read().decode("gbk", "replace")
+                m = re.search(r'="([^"]*)"', raw)
+                parts = m.group(1).split("~") if m else []
+                if len(parts) < 6:
+                    continue
+                last = float(parts[3])
+                prev = float(parts[4])
+                out.append({"symbol": s, "last": round(last, 4), "prev_close": round(prev, 4),
+                            "change_pct": round((last / prev - 1) * 100, 2) if prev else 0.0,
+                            "source": "tencent"})
+            except Exception:  # noqa: BLE001
+                continue
+        if not out:
+            raise DataError("tencent 备用源取不到任何报价")
+        return out
+
+
+# ---------------------------------------------------------------- 自动降级
+
+# 每次「主源失败 → 备用源兜底」都会记到这里（进程级）；run_daily / scan 据此在报告里提示
+FALLBACK_EVENTS: list[dict] = []
+
+
+def fallback_events() -> list[dict]:
+    """本进程内发生的降级事件（symbol / from / to / error）。"""
+    return list(FALLBACK_EVENTS)
+
+
+def clear_fallback_events() -> None:
+    FALLBACK_EVENTS.clear()
+
+
+class FallbackProvider(DataProvider):
+    """主源（Longbridge）失败时按顺序切备用源（默认 东财 → yfinance），并把降级事件记下来。
+
+    为什么：2027-01-01 Longbridge 全天不可达 → run_daily 只取到 SPY、scan 全挂、track 退出，
+    一整天整条链空转。降级不追求等价（备用源只有日线、非官方/可能有延迟），只求
+    「今天还有一份带标注的日线数据」而不是「没有数据却写通过」。
+    """
+
+    name = "fallback"
+
+    def __init__(self, primary: DataProvider, backups=None, cache_dir: str | None = None):
+        if backups is None:
+            backups = [EastmoneyProvider(), YFinanceProvider(), TencentProvider()]
+        elif not isinstance(backups, (list, tuple)):
+            backups = [backups]
+        self.primary = primary
+        self.backups = list(backups)
+        self.degraded = 0
+        self.cache_dir = Path(cache_dir) if cache_dir else (
+            Path(__file__).resolve().parent.parent / "output" / "cache" / "kline")
+
+    def _cache_path(self, symbol: str, period: str = "day") -> Path:
+        return self.cache_dir / f"{str(symbol).replace('.', '_')}_{period}.csv"
+
+    def _write_cache(self, symbol: str, df, period: str = "day") -> None:
+        """主源成功时顺手留一份日线缓存：全部备用源也挂掉时至少有「上一份」可读。"""
+        try:
+            if period not in ("day", "d", "1d") or df is None or len(df) == 0:
+                return
+            self.cache_dir.mkdir(parents=True, exist_ok=True)
+            df.tail(500).to_csv(self._cache_path(symbol, "day"))
+        except Exception:  # noqa: BLE001
+            pass
+
+    def _read_cache(self, symbol: str, period: str = "day"):
+        try:
+            fp = self._cache_path(symbol, period if period in ("day", "d", "1d") else "day")
+            if not fp.exists():
+                return None
+            df = pd.read_csv(fp, index_col=0, parse_dates=True)
+            if df is None or len(df) == 0 or "close" not in df.columns:
+                return None
+            return df
+        except Exception:  # noqa: BLE001
+            return None
+
+    @property
+    def backup(self) -> DataProvider:
+        """兼容单备用源写法：返回第一个备用源。"""
+        return self.backups[0]
+
+    def _note(self, symbol: str, err: Exception, target: DataProvider | None = None) -> None:
+        self.degraded += 1
+        FALLBACK_EVENTS.append({
+            "symbol": str(symbol)[:60],
+            "from": getattr(self.primary, "name", "?"),
+            "to": getattr(target or self.backup, "name", "?"),
+            "error": str(err)[:120],
+        })
+
+    def quote(self, symbols):
+        syms = list(symbols)
+        try:
+            return self.primary.quote(syms)
+        except DataError as e1:
+            errs = []
+            # 实时快照优先腾讯（实测最稳、无 key），再轮到东财 / yfinance
+            order = sorted(self.backups, key=lambda b: 0 if getattr(b, "name", "") == "tencent" else 1)
+            for b in order:
+                try:
+                    q = b.quote(syms)
+                except Exception as e2:  # noqa: BLE001
+                    errs.append(f"{getattr(b, 'name', '?')}: {str(e2)[:60]}")
+                    continue
+                self._note(",".join(syms[:3]), e1, b)
+                return q
+            raise DataError(f"主源失败（{str(e1)[:80]}）；备用源全部失败（{'；'.join(errs)}）") from e1
+
+    def kline(self, symbol: str, period: str = "day", count: int = 250, **kw):
+        try:
+            df = self.primary.kline(symbol, period, count, **kw)
+            self._write_cache(symbol, df, period)
+            return df
+        except DataError as e1:
+            errs = []
+            for b in self.backups:
+                try:
+                    df = b.kline(symbol, period, count)
+                except Exception as e2:  # noqa: BLE001
+                    errs.append(f"{getattr(b, 'name', '?')}: {str(e2)[:60]}")
+                    continue
+                self._note(symbol, e1, b)
+                return df
+            # 最后一道：本地缓存（主源上次成功时留的日线）——比「没有数据却写通过」强
+            cached = self._read_cache(symbol, period)
+            if cached is not None and len(cached) > 0:
+                self.degraded += 1
+                FALLBACK_EVENTS.append({
+                    "symbol": str(symbol)[:60], "from": getattr(self.primary, "name", "?"),
+                    "to": "本地缓存（可能滞后）", "error": str(e1)[:120],
+                })
+                return cached.tail(int(count)).copy()
+            raise DataError(f"主源失败（{str(e1)[:80]}）；备用源全部失败（{'；'.join(errs)}）；无本地缓存") from e1
+
+    def news(self, symbol: str, count: int = 10) -> list[dict]:
+        return self.primary.news(symbol, count)
+
+    def news_detail(self, news_id: str) -> dict:
+        return self.primary.news_detail(news_id)
+
+    def depth(self, symbol: str) -> dict:
+        return self.primary.depth(symbol)
 
 
 class TushareProvider(DataProvider):
@@ -448,13 +798,24 @@ PROVIDERS: dict[str, type[DataProvider]] = {
 _provider: DataProvider | None = None
 
 def get_provider(name: str | None = None, **kwargs) -> DataProvider:
-    """获取数据源。优先级：参数 > 环境变量 QUANT_DATA_PROVIDER > longbridge。"""
+    """获取数据源。优先级：参数 > 环境变量 QUANT_DATA_PROVIDER > longbridge。
+
+    默认主源为 Longbridge，外挂 yfinance 自动降级（`QUANT_FALLBACK=0` 可关闭；
+    降级事件见 `fallback_events()`，run_daily 会在报告头标注）。
+    """
     global _provider
     name = (name or os.getenv("QUANT_DATA_PROVIDER") or "longbridge").lower()
 
     if name == "csv":
         data_dir = kwargs.pop("data_dir", None) or os.getenv("QUANT_CSV_DIR", "./data")
         return CSVProvider(data_dir, **kwargs)
+
+    if name == "longbridge" and os.getenv("QUANT_FALLBACK", "1") != "0":
+        if _provider is not None and getattr(_provider, "name", "") == "fallback":
+            return _provider
+        _provider = FallbackProvider(LongbridgeProvider(**kwargs),
+                                     [EastmoneyProvider(), YFinanceProvider(), TencentProvider()])
+        return _provider
 
     if _provider is not None and name == getattr(_provider, "name", None):
         return _provider

@@ -1416,6 +1416,9 @@ python3 quant-research/scripts/swing_edge_study.py --universe sector --no-turtle
 
 ### 数据源的诚实
 
+> 2027-01-02 起主源有自动降级：Longbridge 失联 → 东财 / yfinance / 腾讯报价 / 本地日线缓存，报告头会标「⚠️ 数据源降级」；
+> 备用源只有日线且非官方，**结论按日线口径读**（`QUANT_FALLBACK=0` 可关）。
+
 - Longbridge 是**主**数据源（行情/K线/资金流/新闻），**没有多源 fallback**
 - 免费补充源（yfinance 期权链 / CBOE / 财政部 / SEC EDGAR / 金十 MCP / Finnhub MCP）都各自有延迟、限流、口径边界（见 [`docs/data-sources.md`](docs/data-sources.md)），**不是实时报价**
 - 期权数据在无 OPRA 权限时**只有估算**（`yf_options.py`），下单前仍以券商实际报价为准

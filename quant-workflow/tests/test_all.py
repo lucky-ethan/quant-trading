@@ -1876,5 +1876,193 @@ check("rotation: 旧窗口锚对起点敏感（相位漂移可复现）",
       and abs(_lg0["metrics"]["cagr_pct"] - _lg1["metrics"]["cagr_pct"]) > 1.0,
       f"{_lg0['metrics']['cagr_pct']} vs {_lg1['metrics']['cagr_pct']}")
 
+# ═══════════════════════════════════════════════════════════════════════
+# 数据源自动降级（FallbackProvider / YFinanceProvider，2027-01-02）
+# ═══════════════════════════════════════════════════════════════════════
+class _FakeProv:
+    def __init__(self, name="fake", raise_k=False, raise_q=False, df=None):
+        self.name = name
+        self._raise_k, self._raise_q = raise_k, raise_q
+        self._df = df
+        self.kline_calls = 0
+        self.quote_calls = 0
+    def kline(self, symbol, period="day", count=250, **kw):
+        self.kline_calls += 1
+        if self._raise_k:
+            raise _da.DataError(f"{self.name} down")
+        return self._df.copy()
+    def quote(self, symbols):
+        self.quote_calls += 1
+        if self._raise_q:
+            raise _da.DataError(f"{self.name} quote down")
+        return [{"symbol": s, "last": 1.0, "prev_close": 1.0, "change_pct": 0.0} for s in symbols]
+
+_idx_fb = pd.bdate_range("2025-01-01", periods=60)
+_df_fb = pd.DataFrame({"open": 1.0, "high": 2.0, "low": 0.5, "close": 1.5, "volume": 100.0}, index=_idx_fb)
+
+# 主源正常 → 不触碰备用源、无降级事件
+_da.clear_fallback_events()
+_cdt = Path(_tempfile.mkdtemp())
+_fp_ok = _da.FallbackProvider(_FakeProv("p1", df=_df_fb), _FakeProv("b1", df=_df_fb), cache_dir=_cdt)
+_r = _fp_ok.kline("X.US", "day", 30)
+check("fallback: 主源正常走主源", len(_r) == 60 and _fp_ok.primary.kline_calls == 1
+      and _fp_ok.backup.kline_calls == 0 and _fp_ok.degraded == 0)
+check("fallback: 无降级事件", len(_da.fallback_events()) == 0)
+
+# 主源失败 → 备用源兜底 + 记录事件
+_fp_down = _da.FallbackProvider(_FakeProv("p1", raise_k=True), _FakeProv("b1", df=_df_fb), cache_dir=_cdt)
+_r2 = _fp_down.kline("NVDA.US", "day", 30)
+check("fallback: 主源失败 → 备用源返回数据", len(_r2) == 60 and _fp_down.degraded == 1)
+_ev = _da.fallback_events()
+check("fallback: 记录降级事件（symbol/from/to）",
+      len(_ev) == 1 and _ev[0]["symbol"] == "NVDA.US" and _ev[0]["from"] == "p1" and _ev[0]["to"] == "b1")
+_fp_q = _da.FallbackProvider(_FakeProv("p1", raise_q=True), _FakeProv("b1"), cache_dir=_cdt)
+_q = _fp_q.quote(["NVDA.US"])
+check("fallback: quote 也降级", len(_q) == 1 and _fp_q.degraded == 1)
+
+# 两边都失败 → DataError 且带两段原因
+_fp_both = _da.FallbackProvider(_FakeProv("p1", raise_k=True), _FakeProv("b1", raise_k=True), cache_dir=Path(_tempfile.mkdtemp()))
+_both_err = ""
+try:
+    _fp_both.kline("X.US", "day", 30)
+except _da.DataError as e:
+    _both_err = str(e)
+check("fallback: 双失败报错含主备原因", "主源失败" in _both_err and "备用源全部失败" in _both_err)
+_da.clear_fallback_events()
+check("fallback: clear 清空事件", len(_da.fallback_events()) == 0)
+
+# 默认 get_provider 外挂降级；QUANT_FALLBACK=0 可关
+_da._provider = None
+_pdef = _da.get_provider()
+check("get_provider: 默认是 FallbackProvider（Longbridge → 东财 → yfinance → 腾讯）",
+      isinstance(_pdef, _da.FallbackProvider) and isinstance(_pdef.primary, _da.LongbridgeProvider)
+      and [type(b).__name__ for b in _pdef.backups] == ["EastmoneyProvider", "YFinanceProvider", "TencentProvider"])
+_da._provider = None
+_old_fb_env = _os.environ.get("QUANT_FALLBACK")
+_os.environ["QUANT_FALLBACK"] = "0"
+try:
+    _praw = _da.get_provider()
+    check("get_provider: QUANT_FALLBACK=0 关闭降级", isinstance(_praw, _da.LongbridgeProvider))
+finally:
+    if _old_fb_env is None:
+        _os.environ.pop("QUANT_FALLBACK", None)
+    else:
+        _os.environ["QUANT_FALLBACK"] = _old_fb_env
+    _da._provider = None
+
+# YFinanceProvider 符号映射 / 不支持周期
+check("yfinance: .US 去后缀", _da.YFinanceProvider._yf_symbol("NVDA.US") == "NVDA")
+check("yfinance: .HK 保持四位数", _da.YFinanceProvider._yf_symbol("700.HK") == "0700.HK")
+check("yfinance: .SH → .SS", _da.YFinanceProvider._yf_symbol("600519.SH") == "600519.SS")
+_yp = _da.YFinanceProvider()
+_bad_period = False
+try:
+    _yp.kline("NVDA.US", "15m", 10)
+except _da.DataError:
+    _bad_period = True
+check("yfinance: 只支持日/周/月（15m 明确拒绝）", _bad_period)
+
+# 备用源链：第一个失败 → 第二个成功；两个都失败才抛
+_fp_chain = _da.FallbackProvider(_FakeProv("p1", raise_k=True),
+                                 [_FakeProv("b1", raise_k=True), _FakeProv("b2", df=_df_fb)],
+                                 cache_dir=Path(_tempfile.mkdtemp()))
+_da.clear_fallback_events()
+_r3 = _fp_chain.kline("X.US", "day", 30)
+check("fallback: 链式降级（b1 失败 → b2 成功）", len(_r3) == 60 and _fp_chain.degraded == 1
+      and _da.fallback_events()[0]["to"] == "b2")
+
+# 东财备用源：离线解析（monkeypatch urllib.request.urlopen）
+_em = _da.EastmoneyProvider()
+check("eastmoney: .US 去后缀", _em._code("NVDA.US") == "NVDA")
+_em_nonus = False
+try:
+    _em._code("700.HK")
+except _da.DataError:
+    _em_nonus = True
+check("eastmoney: 非美股明确拒绝", _em_nonus)
+_em_badp = False
+try:
+    _em.kline("NVDA.US", "15m", 10)
+except _da.DataError:
+    _em_badp = True
+check("eastmoney: 只支持日线", _em_badp)
+
+import urllib.request as _ur
+_orig_urlopen = _ur.urlopen
+
+class _FakeResp:
+    def __init__(self, payload): self._b = payload
+    def read(self): return self._b
+
+def _fake_urlopen(req, timeout=10):
+    u = req.full_url if hasattr(req, "full_url") else str(req)
+    if "lmt=1&" in u:
+        return _FakeResp(_json.dumps({"data": {"klines": ["2026-12-31,1,1,1,1,1"]}}).encode())
+    return _FakeResp(_json.dumps({"data": {"klines": [
+        "2026-12-29,141.86,140.11,143.15,139.33,136197241",
+        "2026-12-30,140.38,136.67,140.48,135.24,158078705",
+        "2026-12-31,135.45,134.85,136.64,133.91,141320351",
+    ]}}).encode())
+
+try:
+    _ur.urlopen = _fake_urlopen
+    _emdf = _da.EastmoneyProvider().kline("NVDA.US", "day", 10)
+    check("eastmoney: 解析 klines 为 OHLCV（列顺序 date,open,close,high,low,vol）",
+          list(_emdf.columns) == ["open", "high", "low", "close", "volume"] and len(_emdf) == 3)
+    check("eastmoney: 字段映射正确（12-31 close=134.85 high=136.64）",
+          abs(float(_emdf["close"].iloc[-1]) - 134.85) < 1e-6
+          and abs(float(_emdf["high"].iloc[-1]) - 136.64) < 1e-6
+          and abs(float(_emdf["low"].iloc[-1]) - 133.91) < 1e-6)
+    _emq = _da.EastmoneyProvider().quote(["NVDA.US"])
+    check("eastmoney: quote 用最后两根收盘算涨跌", len(_emq) == 1 and _emq[0]["source"] == "eastmoney")
+finally:
+    _ur.urlopen = _orig_urlopen
+
+# 腾讯报价（离线解析）+ 本地缓存兜底（2027-01-02）
+check("tencent: .US → usSYM", _da.TencentProvider._qcode("NVDA.US") == "usNVDA")
+check("tencent: .HK → hk 五位", _da.TencentProvider._qcode("700.HK") == "hk00700")
+_tp = _da.TencentProvider()
+_tk_bad = False
+try:
+    _tp.kline("NVDA.US", "day", 5)
+except _da.DataError:
+    _tk_bad = True
+check("tencent: 不提供 K 线（明确报错）", _tk_bad)
+
+_orig_urlopen2 = _ur.urlopen
+class _TResp:
+    def __init__(self, b): self._b = b
+    def read(self): return self._b
+try:
+    _ur.urlopen = lambda req, timeout=8: _TResp(
+        'v_usNVDA="200~英伟达~NVDA.OQ~134.85~136.67~135.45~141320351~0~0~~2026-12-31 16:00:01~-1.82~-1.33~136.64~133.91~"'.encode("gbk"))
+    _tq = _da.TencentProvider().quote(["NVDA.US"])
+    check("tencent: 解析报价 last=134.85 prev=136.67",
+          len(_tq) == 1 and abs(_tq[0]["last"] - 134.85) < 1e-6 and abs(_tq[0]["prev_close"] - 136.67) < 1e-6
+          and abs(_tq[0]["change_pct"] + 1.33) < 0.02 and _tq[0]["source"] == "tencent")
+finally:
+    _ur.urlopen = _orig_urlopen2
+
+# 缓存兜底：主源成功 → 写缓存；全部源失败 → 读缓存 + 记事件
+import tempfile as _tf2
+_cdir = Path(_tf2.mkdtemp())
+_fp_cache_ok = _da.FallbackProvider(_FakeProv("p1", df=_df_fb), [], cache_dir=_cdir)
+_fp_cache_ok.kline("ZZZ.US", "day", 30)
+check("fallback: 主源成功写本地日线缓存", (_cdir / "ZZZ_US_day.csv").exists())
+_da.clear_fallback_events()
+_fp_cache_dead = _da.FallbackProvider(_FakeProv("p1", raise_k=True),
+                                      [_FakeProv("b1", raise_k=True)], cache_dir=_cdir)
+_rc = _fp_cache_dead.kline("ZZZ.US", "day", 20)
+check("fallback: 全失败 → 本地缓存兜底（返回 20 根）", len(_rc) == 20 and _fp_cache_dead.degraded == 1)
+check("fallback: 缓存事件标 to=本地缓存", "缓存" in _da.fallback_events()[0]["to"])
+_fp_nocache = _da.FallbackProvider(_FakeProv("p1", raise_k=True), [_FakeProv("b1", raise_k=True)],
+                                   cache_dir=Path(_tf2.mkdtemp()))
+_nc_err = ""
+try:
+    _fp_nocache.kline("NOPE.US", "day", 10)
+except _da.DataError as e:
+    _nc_err = str(e)
+check("fallback: 无缓存时明确报错", "无本地缓存" in _nc_err)
+
 print(f"\n结果：{PASS} 通过 / {FAIL} 失败")
 sys.exit(1 if FAIL else 0)

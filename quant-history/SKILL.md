@@ -232,12 +232,16 @@ python3 scripts/journal.py add --symbol NVDA.US --direction long --setup pullbac
 # 从观点卡落库（2026-12-29 新增）：解析 Markdown → decisions.jsonl + cards/ 副本（纯文本，无数据库）
 python3 scripts/journal.py add --from-card ~/work/AI量化/个股分析/nvda-thesis-20261229.md
 
-python3 scripts/journal.py track           # 每天：持有期跟踪（距止损/目标、是否进区间、过几天）
+python3 scripts/journal.py track           # 每天：持有期跟踪（距止损/目标、是否进区间、过几天、regime 冲突 ⛔）
 python3 scripts/journal.py fill <id> --entry 134.5   # 记录实际入场（持有期从入场日起算）
 python3 scripts/journal.py cancel <id> --reason "未回踩"   # 放弃（不进统计）
 
 python3 scripts/journal.py list --open     # 未对账
-python3 scripts/journal.py review          # 到期自动对账：收益/相对 SPY 超额/止损·目标·时间 归因
+python3 scripts/journal.py review          # 到期对账：收益/超额/先触止损·目标/时间 归因
+#   ↑ 2027-01-02 修复：未记录 fill 的卡不再按 entry（区间下沿）假成交——
+#     有效期内从未触及入场区间 → status=expired / outcome=unfilled（不进胜率 / Brier / grade）；
+#     触及区间但没 fill → simulated_fill（做多按上沿、做空按下沿保守成交，从触价日起算，记录带 fill_note）
+#   ↑ track 会顺带标 regime（做多遇 TREND_DOWN/CRISIS、做空遇 TREND_UP → ⛔ regime 冲突：只跟踪、不要 fill）
 python3 scripts/journal.py stats           # 按 setup 汇总胜率/平均收益/超额 + Brier（主观胜率校准）
 python3 scripts/journal.py report          # 归因报告（总览/setup/退出原因/概率校准/最差最好/样本提示）→ journal/reports/
 

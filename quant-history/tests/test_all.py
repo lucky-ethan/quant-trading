@@ -203,5 +203,135 @@ _pr = _cal.prune_non_trading(_sig4)
 check("prune: 移除 2 条非交易日（1-2 周六 / 1-1 假日），保留 1 条", _pr["removed"] == 2 and _pr["kept"] == 1)
 check("prune: 文件只剩交易日那一行", len(_sig4.read_text(encoding="utf-8").splitlines()) == 1)
 
+# ═══════════════════════════════════════════════════════════════════
+# journal.review 未成交处理 + track regime 冲突（2027-01-02 修复）
+# ═══════════════════════════════════════════════════════════════════
+import data_adapter as _da
+
+class _FakeProv:
+    def __init__(self, df):
+        self._df = df
+    def kline(self, symbol, period="day", count=250, **kw):
+        return self._df.copy()
+    def quote(self, symbols):
+        return []
+
+_dates = pd.bdate_range("2026-01-05", periods=40)
+
+def _mk(o=100.0, h=101.0, l=99.0, c=100.0, mods=None):
+    """构造日线；mods = {row_index: dict(high=, low=, close=, open=)}"""
+    df = pd.DataFrame({"open": o, "high": h, "low": l, "close": c, "volume": 1_000_000.0},
+                      index=_dates)
+    for i, m in (mods or {}).items():
+        for k, v in m.items():
+            df.iloc[i, df.columns.get_loc(k)] = v
+    return df
+
+_tdj = Path(_tf.mkdtemp())
+_ojp2, _ojd2 = _jn.journal_path, _jn.journal_dir
+_ojn_gp = _da.get_provider
+_jn.journal_path = lambda: _tdj / "decisions.jsonl"
+_jn.journal_dir = lambda: _tdj
+try:
+    # A) 从未触及入场区间 → expired，不进统计
+    _jn._save([])
+    _rA = _jn.add({"symbol": "AAA.US", "direction": "long", "setup": "thesis", "horizon": 5,
+                   "entry": 90.0, "entry_high": 95.0, "stop": 70.0, "target": 130.0,
+                   "created": "2026-01-05 00:00"})
+    _da.get_provider = lambda *a, **k: _FakeProv(_mk())    # low 99 > 95，永不到区间
+    _jn.review(today="2026-02-01")
+    _rowA = _jn._load()[0]
+    check("review: 未触及区间 → expired/unfilled（不再按 entry 假成交）",
+          _rowA["status"] == "expired" and _rowA["outcome"] == "unfilled"
+          and _rowA["exit_reason"] == "unfilled" and "ret_pct" not in _rowA)
+    check("review: expired 不计入 stats", _jn.stats() == {})
+
+    # B) 触及但未 fill → simulated_fill（做多按区间上沿 95 保守成交，从触价日起算）
+    _jn._save([])
+    _jn.add({"symbol": "BBB.US", "direction": "long", "setup": "thesis", "horizon": 5,
+             "entry": 90.0, "entry_high": 95.0, "stop": 70.0, "target": 130.0,
+             "created": "2026-01-05 00:00"})
+    # row1 (2026-01-06) 低点 94 进入 [90,95]；之后价格 100
+    _dfB = _mk(mods={1: {"low": 94.0}})
+    _da.get_provider = lambda *a, **k: _FakeProv(_dfB)
+    _jn.review(today="2026-02-01")
+    _rowB = _jn._load()[0]
+    check("review: 触及区间 → simulated_fill 按上沿 95 成交",
+          _rowB.get("simulated_fill") is True and _rowB.get("entry_actual") == 95.0
+          and _rowB.get("filled_at") == "2026-01-06")
+    check("review: 模拟成交从触价日起算（h=5 含首日 → exit=01-12，ret=+5.26%）",
+          _rowB.get("exit_date") == "2026-01-12" and abs(_rowB.get("ret_pct", 0) - 5.26) < 0.02)
+    check("review: 模拟成交 outcome=win 且带 fill_note",
+          _rowB.get("outcome") == "win" and "首次触及" in (_rowB.get("fill_note") or ""))
+
+    # C) 做空触及 → 按区间下沿（最差卖价）成交
+    _jn._save([])
+    _jn.add({"symbol": "CCC.US", "direction": "short", "setup": "thesis", "horizon": 5,
+             "entry": 110.0, "entry_high": 120.0, "stop": 125.0, "target": 90.0,
+             "created": "2026-01-05 00:00"})
+    _dfC = _mk(c=100.0, l=99.0, h=101.0, mods={2: {"high": 121.0, "low": 99.0}})
+    _da.get_provider = lambda *a, **k: _FakeProv(_dfC)
+    _jn.review(today="2026-02-01")
+    _rowC = _jn._load()[0]
+    check("review: 做空模拟成交取下沿 110（最差卖价）",
+          _rowC.get("simulated_fill") is True and _rowC.get("entry_actual") == 110.0
+          and _rowC.get("filled_at") == "2026-01-07")
+
+    # D) 用户已 fill → 用真实 entry_actual / filled_at（不被模拟覆盖）
+    _jn._save([])
+    _rD = _jn.add({"symbol": "DDD.US", "direction": "long", "setup": "thesis", "horizon": 5,
+                   "entry": 90.0, "entry_high": 95.0, "stop": 70.0, "target": 130.0,
+                   "created": "2026-01-05 00:00", "probability": 0.6})
+    _jn.fill(_rD["id"], entry=93.5, date_s="2026-01-06")
+    _da.get_provider = lambda *a, **k: _FakeProv(_mk())
+    _jn.review(today="2026-02-01")
+    _rowD = _jn._load()[0]
+    check("review: 已 fill 的卡仍用真实成交价",
+          _rowD.get("simulated_fill") is None and _rowD.get("entry_actual") == 93.5
+          and _rowD.get("status") == "reviewed"
+          and abs(_rowD.get("ret_pct", 0) - (100 / 93.5 - 1) * 100) < 0.05)
+
+    # F) 数据还没覆盖到到期日 → 不能判到期（2027-01-02 实盘事故回归：10 日卡在 2 天数据后被误对账）
+    _jn._save([])
+    _jn.add({"symbol": "GGG.US", "direction": "long", "setup": "thesis", "horizon": 10,
+             "entry": 133.0, "entry_high": 137.0, "stop": 127.0, "target": 158.0,
+             "created": "2026-01-05 00:00"})
+    _df_short = _mk(mods={1: {"low": 134.0}}).iloc[:3]          # 只有 01-05/06/07 三根
+    _da.get_provider = lambda *a, **k: _FakeProv(_df_short)
+    _jn.review(today="2026-01-20")
+    _rowF = _jn._load()[0]
+    check("review: K线不够 h 根 → 保持 open（不提前对账 / 不转 expired）",
+          _rowF["status"] == "open" and "ret_pct" not in _rowF and "simulated_fill" not in _rowF,
+          )
+    check("review: 提前 review 后 track 仍是未入场", 
+          _jn.track(today="2026-01-20", prices={"GGG.US": 135.0})[0]["filled"] is False)
+
+    # E) track regime 冲突标记（做多遇 TREND_DOWN → conflict；做空不冲突）
+    import regime as _rgm
+    _orig_detect = _rgm.detect
+    try:
+        _rgm.detect = lambda df, **kw: {"regime": "TREND_DOWN", "confidence": 0.6, "as_of": "2026-01-12"}
+        _jn._save([])
+        _jn.add({"symbol": "EEE.US", "direction": "long", "setup": "thesis", "horizon": 10,
+                 "entry": 90.0, "entry_high": 95.0, "stop": 70.0, "target": 130.0,
+                 "created": "2026-01-05 00:00"})
+        _jn.add({"symbol": "FFF.US", "direction": "short", "setup": "thesis", "horizon": 10,
+                 "entry": 110.0, "entry_high": 120.0, "stop": 125.0, "target": 90.0,
+                 "created": "2026-01-05 00:00"})
+        _da.get_provider = lambda *a, **k: _FakeProv(_mk())
+        _it = _jn.track(today="2026-01-12")
+        _long = [x for x in _it if x["symbol"] == "EEE.US"][0]
+        _short = [x for x in _it if x["symbol"] == "FFF.US"][0]
+        check("track: 做多卡遇 TREND_DOWN 标 regime_conflict",
+              _long.get("regime") == "TREND_DOWN" and _long.get("regime_conflict") is True)
+        check("track: 做空卡遇 TREND_DOWN 不算冲突", _short.get("regime_conflict") is False)
+        _txt = _jn.format_track(_it)
+        check("track 文本: 冲突行带 ⛔ regime 冲突", "⛔ regime 冲突" in _txt and "TREND_DOWN" in _txt)
+    finally:
+        _rgm.detect = _orig_detect
+finally:
+    _jn.journal_path, _jn.journal_dir = _ojp2, _ojd2
+    _da.get_provider = _ojn_gp
+
 print(f"\n结果：{PASS} 通过 / {FAIL} 失败")
 sys.exit(1 if FAIL else 0)

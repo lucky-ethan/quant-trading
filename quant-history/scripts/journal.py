@@ -191,19 +191,42 @@ def cancel(rid: str, reason: str = "", date_s: str | None = None) -> dict:
     return r
 
 
+def _has_entry(r: dict) -> bool:
+    """是否已有入场价：用户 fill 的，或 review 时按触及区间模拟成交的。"""
+    return bool(r.get("filled") or r.get("simulated_fill"))
+
+
 def track(today: str | None = None, prices: dict | None = None) -> list[dict]:
     """持有期跟踪（每天跑）：对 open 的卡算 现价 / 是否进入入场区间 / 距止损 / 距目标 / 已过交易日。
 
-    prices: 调试/测试用 {symbol: price}，给了就不拉行情（此时 td_held 为 None）。
+    prices: 调试/测试用 {symbol: price}，给了就不拉行情（此时 td_held / regime 为 None）。
+    2027-01-02 新增 regime 冲突标记：做多卡遇到 TREND_DOWN/CRISIS、做空卡遇到 TREND_UP →
+    regime_conflict=True（12-31 教训：观点卡说「回踩做多」、regime 说「禁止新开多单」，只靠口头提醒不够）。
     """
     rows = _load()
     today = today or datetime.now(ZoneInfo("Asia/Shanghai")).strftime("%Y-%m-%d")
     out: list[dict] = []
     p = None
     df_cache: dict = {}
+    reg_cache: dict = {}
+    reg_dfs: dict = {}
     if prices is None:
         from data_adapter import completed_bars, get_provider
         p = get_provider()
+
+    def _regime(bm: str) -> dict:
+        if bm in reg_cache:
+            return reg_cache[bm]
+        try:
+            from regime import detect as _detect
+            if bm not in reg_dfs:
+                reg_dfs[bm] = completed_bars(p.kline(bm, "day", 300))
+            r = _detect(reg_dfs[bm])
+        except Exception:  # noqa: BLE001
+            r = {}
+        reg_cache[bm] = r
+        return r
+
     for r in rows:
         if r.get("status") != "open":
             continue
@@ -219,18 +242,30 @@ def track(today: str | None = None, prices: dict | None = None) -> list[dict]:
             base = str(r.get("filled_at") or r.get("created"))[:10]
             idxs = [str(x)[:10] for x in df.index]
             td_held = sum(1 for x in idxs if base < x <= today)
-        entry = r.get("entry_actual") if r.get("filled") else r.get("entry")
-        hi = r.get("entry_high") or entry
+        hi = r.get("entry_high") or r.get("entry")
+        entry = (r.get("entry_actual") if _has_entry(r) else r.get("entry"))
         stop, target = r.get("stop"), r.get("target")
         h = int(r.get("horizon", 5))
         sign = 1 if r.get("direction") == "long" else -1
         d = {"id": r.get("id"), "symbol": sym, "direction": r.get("direction"),
-             "setup": r.get("setup"), "filled": bool(r.get("filled")),
+             "setup": r.get("setup"), "filled": _has_entry(r),
+             "simulated_fill": bool(r.get("simulated_fill")),
              "close": close, "entry": entry, "entry_high": hi,
              "stop": stop, "target": target, "horizon": h,
              "td_held": td_held,
              "td_left": (max(h - td_held, 0) if td_held is not None else None),
              "expired": bool(td_held is not None and td_held >= h)}
+        if prices is None:
+            bm = r.get("benchmark") or "SPY.US"
+            rg = _regime(bm)
+            label = rg.get("regime")
+            if label and label != "UNKNOWN":
+                d["regime"] = label
+                d["regime_as_of"] = str(rg.get("as_of", ""))[:10]
+                d["regime_confidence"] = rg.get("confidence")
+                d["regime_conflict"] = bool(
+                    (r.get("direction") == "long" and label in ("TREND_DOWN", "CRISIS"))
+                    or (r.get("direction") == "short" and label == "TREND_UP"))
         if close is not None and entry:
             d["unrealized_pct"] = round((close / float(entry) - 1) * 100 * sign, 2)
             if stop:
@@ -269,7 +304,8 @@ def format_track(items: list[dict], today: str | None = None) -> str:
         elif d.get("hit_target"):
             seg.append("🎯 已到目标")
         elif d.get("filled"):
-            seg.append(f"已入场 @{d['entry']}（浮盈 {d.get('unrealized_pct', 0):+.1f}%）")
+            _sim = "（模拟成交）" if d.get("simulated_fill") else ""
+            seg.append(f"已入场{_sim} @{d['entry']}（浮盈 {d.get('unrealized_pct', 0):+.1f}%）")
         elif d.get("in_entry_zone"):
             seg.append(f"✅ 进入入场区间 {d['entry']}–{d['entry_high']}（未记录 fill）")
         else:
@@ -282,9 +318,14 @@ def format_track(items: list[dict], today: str | None = None) -> str:
             seg.append(f"已过 {d['td_held']}/{d['horizon']} 交易日（剩 {d['td_left']}）")
         if d.get("expired"):
             seg.append("⏰ 已到期未对账（请跑 journal.py review）")
-        L.append(head + " ｜ ".join(seg))
+        line = head + " ｜ ".join(seg)
+        if d.get("regime"):
+            line += f" ｜ regime {d['regime']}"
+        if d.get("regime_conflict"):
+            _side = "多" if d.get("direction") == "long" else "空"
+            line += f" ｜ ⛔ regime 冲突：{d['regime']} 禁止新开{_side}单（卡只跟踪、不要 fill）"
+        L.append(line)
     L.append("  ↑ 只是位置事实；fill / cancel 由你确认：journal.py fill <id> --entry <价> ｜ journal.py cancel <id>")
-
     # 利率/美联储逆风提示（2027-01-01 新增）：12-31 教训——卡还在报「进入区间」，
     # 当日却是美联储纪要偏鹰 + 10y 急升；方向逆风时必须显式压下执行意愿
     try:
@@ -298,8 +339,6 @@ def format_track(items: list[dict], today: str | None = None) -> str:
         pass
     return "\n".join(L)
 
-
-# ---------------------------------------------------------------- 观点卡解析（落文档 → 落库）
 
 def _sec(text: str, name: str) -> str:
     """取 `## <name>` 章节正文（到下一个 ## 或文末）。"""
@@ -381,21 +420,47 @@ def parse_card(text: str) -> dict:
     }
 
 
-def _next_trading_day_index(df, start_date: str, n: int) -> int | None:
-    """从 start_date 起往后数 n 个交易日，返回该行序号（越界返回最后一个）"""
-    import pandas as pd
+def _first_index_on_or_after(df, date_s: str) -> int | None:
+    """df 里第一个日期 >= date_s 的行号；全晚于数据末尾返回 None。"""
+    d = str(date_s)[:10]
     idx = [str(x)[:10] for x in df.index]
-    try:
-        s = idx.index(start_date[:10])
-    except ValueError:
-        s = sum(1 for x in idx if x < start_date[:10])
-    if s >= len(idx):
-        return None
-    return min(s + n, len(df) - 1)
+    for i, x in enumerate(idx):
+        if x >= d:
+            return i
+    return None
+
+
+def _zone(r: dict) -> tuple[float | None, float | None]:
+    """入场区间 → (低, 高)；只有单一 entry 时区间退化为一个点。"""
+    e = r.get("entry")
+    eh = r.get("entry_high")
+    if e is None and eh is None:
+        return None, None
+    vals = [float(x) for x in (e, eh) if x is not None]
+    return min(vals), max(vals)
+
+
+def _touch_index(window, lo_z: float, hi_z: float) -> int | None:
+    """入场区间 [lo_z, hi_z] 在窗口内首次被触及的行号（0-based）——日线最高/最低有重叠即算触及。"""
+    lows = window["low"].to_numpy(dtype=float)
+    highs = window["high"].to_numpy(dtype=float)
+    for i in range(len(window)):
+        if lows[i] <= hi_z and highs[i] >= lo_z:
+            return i
+    return None
 
 
 def review(today: str | None = None) -> list[dict]:
-    """对已到期的决策做对账：算收益、超额、是否先触止损/目标、胜率。"""
+    """对已到期的决策做对账：算收益、超额、是否先触止损/目标、胜率。
+
+    2027-01-02 修复（未成交卡假成交）：
+      - 未记录 fill 的卡**不能**直接拿 `entry` 当成交价（观点卡的 entry 常是区间下沿，
+        12-30 NVDA 卡 entry=133 但当日收盘 141.85，从没成交过 → 会被记成 133 买入的假赢家）。
+      - 到期时先在 [created, created+h] 内检查是否**触及入场区间**：
+          没触及 → status="expired" / outcome="unfilled" / exit_reason="unfilled"，不进胜率/Brier/grade；
+          触到了 → 记为 simulated_fill（保守成交：做多按区间上沿、做空按区间下沿），从触价日起算持有期。
+      - 已 fill / 已 simulated_fill 的卡照旧从 filled_at 起算。
+    """
     from data_adapter import completed_bars, get_provider
 
     rows = _load()
@@ -410,37 +475,65 @@ def review(today: str | None = None) -> list[dict]:
         if sym not in kls:
             kls[sym] = completed_bars(p.kline(sym, "day", 400))
         df = kls[sym]
-        # 已记录实际入场 → 持有期从入场日起算；否则从建卡日起算
-        created = str(r.get("filled_at") or r.get("created", ""))[:10]
         h = int(r.get("horizon", 5))
-        # 到期判断：起点之后第 h 个交易日已经收盘
-        idx = _next_trading_day_index(df, created, h)
-        if idx is None:
-            continue
-        exit_date = str(df.index[idx])[:10]
-        if exit_date >= today:
-            continue  # 还没到期
+        created = str(r.get("created", ""))[:10]
+        sign = 1.0 if r.get("direction") == "long" else -1.0
 
-        # 入场价：已 fill 用 entry_actual → 有 entry 用 entry → 否则用信号日收盘
-        entry = r.get("entry_actual") if r.get("filled") else r.get("entry")
-        if entry is None:
-            entry = float(df["close"].iloc[idx - h]) if idx - h >= 0 else None
-        if entry is None:
+        # 到期判断：已入场（真实 fill / 模拟成交）从 filled_at 起算；否则从建卡日起算。
+        # 2027-01-02 修（第二次）：持有期 = h 个交易日（含起算日）→ 第 s+h-1 根收盘；
+        # 数据还不够 h 根 → **不是到期**（原实现用 min(s+n, len-1) 截断，数据只到 1-2 天
+        # 时会把 10 日卡提前判到期，1-2 实跑把 NVDA 卡误对账成「12-30 模拟成交 loss」）。
+        start_base = str(r.get("filled_at") or created)[:10] if _has_entry(r) else created
+        s0 = _first_index_on_or_after(df, start_base)
+        if s0 is None:
             continue
-        window = df.iloc[max(0, idx - h + 1):idx + 1]
+        deadline = s0 + h - 1
+        if deadline >= len(df):
+            continue  # K 线还没覆盖到到期日 → 持有期未走完
+        if str(df.index[deadline])[:10] >= today:
+            continue  # 到期日还没收盘
+
+        entry = r.get("entry_actual") if _has_entry(r) else None
+        if not _has_entry(r):
+            lo_z, hi_z = _zone(r)
+            touch_rows = df.iloc[s0: deadline + 1]
+            ti = _touch_index(touch_rows, lo_z, hi_z) if lo_z is not None else None
+            if ti is None:
+                r.update({"status": "expired", "outcome": "unfilled", "exit_reason": "unfilled",
+                          "reviewed_at": today,
+                          "note_unfilled": "有效期内从未触及入场区间 → 未成交，不计入胜率/Brier/grade"})
+                changed = True
+                continue
+            touch_idx = s0 + ti
+            touch_date = str(df.index[touch_idx])[:10]
+            # 保守成交：做多在区间上沿（最差价），做空在区间下沿
+            entry = float(hi_z if sign > 0 else lo_z)
+            r.update({"simulated_fill": True, "filled_at": touch_date,
+                      "entry_actual": round(entry, 4),
+                      "fill_note": f"未记录 fill：{touch_date} 首次触及区间 [{lo_z}, {hi_z}]，"
+                                   f"按{'上沿' if sign > 0 else '下沿'} {round(entry, 4)} 保守成交"})
+            changed = True
+            # 持有期从触价日重新起算 h 个交易日；还没走完就保持 open（已记 simulated_fill）
+            deadline = touch_idx + h - 1
+            if deadline >= len(df) or str(df.index[deadline])[:10] >= today:
+                continue
+            start_base = touch_date
+        elif entry is None:
+            continue
+        idx = deadline
+        exit_date = str(df.index[idx])[:10]
+        window = df.iloc[max(0, idx - h + 1): idx + 1]
         stop = r.get("stop")
         target = r.get("target")
-        sign = 1.0 if r.get("direction") == "long" else -1.0
-        # 2027-01-02 修：按「先触哪个」判（原来用 any() 同窗双触发只会标 both，
-        # 且 outcome/Brier 用期末收盘 ret>0 → 先止损后反弹会被记成「预测对」）
-        first_hit = None   # "stop" / "target" / None
+        # 按「先触哪个」判（原来 any() 会丢掉路径依赖）
+        first_hit = None
         lo_vals = window["low"].values
         hi_vals = window["high"].values
         for i in range(len(window)):
             stop_today = bool(stop and ((lo_vals[i] <= float(stop)) if sign > 0 else (hi_vals[i] >= float(stop))))
             target_today = bool(target and ((hi_vals[i] >= float(target)) if sign > 0 else (lo_vals[i] <= float(target))))
             if stop_today and target_today:
-                first_hit = "both"      # 同一天双触，无法分辨先后
+                first_hit = "both"
                 break
             if stop_today:
                 first_hit = "stop"
@@ -451,7 +544,7 @@ def review(today: str | None = None) -> list[dict]:
         hit_stop = first_hit == "stop" or first_hit == "both"
         hit_target = first_hit == "target" or first_hit == "both"
 
-        # MAE / MFE（2027-01-02 新增）：持窗内相对入场价的最大不利 / 最大有利偏移
+        # MAE / MFE（相对入场价的最大不利 / 最大有利偏移）
         if sign > 0:
             mae = (float(lo_vals.min()) / float(entry) - 1) * 100
             mfe = (float(hi_vals.max()) / float(entry) - 1) * 100
@@ -466,15 +559,16 @@ def review(today: str | None = None) -> list[dict]:
         if bench not in kls:
             try:
                 kls[bench] = completed_bars(p.kline(bench, "day", 400))
-            except Exception:
+            except Exception:  # noqa: BLE001
                 kls[bench] = None
         alpha = None
         bdf = kls.get(bench)
         if bdf is not None:
-            bi = _next_trading_day_index(bdf, created, h)
-            b_start = _next_trading_day_index(bdf, created, 0)
-            if bi is not None and b_start is not None and b_start < len(bdf):
-                alpha = round(((1 + ret / 100) / (float(bdf["close"].iloc[bi]) / float(bdf["close"].iloc[b_start])) - 1) * 100, 2)
+            b_start = _first_index_on_or_after(bdf, start_base)
+            if b_start is not None:
+                bi = min(b_start + h - 1, len(bdf) - 1)
+                if b_start < len(bdf):
+                    alpha = round(((1 + ret / 100) / (float(bdf["close"].iloc[bi]) / float(bdf["close"].iloc[b_start])) - 1) * 100, 2)
 
         if first_hit == "both":
             exit_reason = "both(同一天双触，先后未知)"
@@ -484,8 +578,7 @@ def review(today: str | None = None) -> list[dict]:
             exit_reason = "target"
         else:
             exit_reason = "time"
-        # 2027-01-02 修：胜负按「先触」判——先触止损即 loss（哪怕期末收正）；
-        # both（同日双触）→ 胜负记 None（不进胜负/Brier 统计）
+        # 胜负按「先触」判——先触止损即 loss（哪怕期末收正）；both → 不进胜负/Brier
         if exit_reason == "stop":
             outcome = "loss"
         elif exit_reason == "target":
@@ -507,6 +600,7 @@ def review(today: str | None = None) -> list[dict]:
             "direction_right": (abs(ret) > 1e-9) and (ret > 0),
             "mae_pct": round(mae, 2),
             "mfe_pct": round(mfe, 2),
+            "reviewed_at": today,
         })
         changed = True
     if changed:
@@ -1152,7 +1246,9 @@ def main():
             print(json.dumps(rows, ensure_ascii=False, indent=2))
             return
         for r in rows:
-            _st = "filled" if (r.get("status") == "open" and r.get("filled")) else r.get("status", "")
+            _st = ("filled" if (r.get("status") == "open" and r.get("filled"))
+                   else ("sim-fill" if (r.get("status") == "open" and r.get("simulated_fill"))
+                         else r.get("status", "")))
             print(f"{r.get('id',''):18s} {_st:9s} {r.get('symbol',''):9s} "
                   f"{r.get('direction',''):5s} {r.get('setup',''):9s} h={r.get('horizon')} "
                   f"entry={r.get('entry')} ret={r.get('ret_pct')} alpha={r.get('alpha_pct')}"
@@ -1160,11 +1256,22 @@ def main():
         if not rows:
             print("（空）")
     elif args.cmd == "review":
+        before = {r.get("id"): r.get("status") for r in _load()}
         done = review()
+        rows_after = _load()
+        expired = [r for r in rows_after if r.get("status") == "expired"
+                   and before.get(r.get("id")) != "expired"]
+        if expired:
+            print(f"未成交过期 {len(expired)} 张（有效期内未触及入场区间，不计入统计）：")
+            for r in expired:
+                print(f"  {r['id']} {r['symbol']} {r['direction']} {r['setup']}")
         print(f"已对账 {len(done)} 笔（仅列出已完成的）")
         for r in done:
-            print(f"  {r['id']} {r['symbol']} {r['direction']} {r['setup']} "
+            _sim = " ［模拟成交］" if r.get("simulated_fill") else ""
+            print(f"  {r['id']} {r['symbol']} {r['direction']} {r['setup']}{_sim} "
                   f"ret={r.get('ret_pct')}% alpha={r.get('alpha_pct')}% {r.get('outcome')}")
+        if not expired and not done:
+            print("  还没有到期可对账的卡（track 里 ⏰ 已到期未对账 的才会被 review）")
     elif args.cmd == "stats":
         st = stats()
         ov = st.pop("__overall__", None)

@@ -116,6 +116,10 @@ python3 quant-history/scripts/journal.py stats
 
 - 存储：`~/work/AI量化/历史借鉴/journal/decisions.jsonl`（一行一条记录）+ `journal/cards/*.md`（观点卡原文副本）
 - **全部是文本文件**：能 grep、能 git、能手改，不需要任何数据库
+- 未 fill 的卡到期怎么算：**没触及入场区间 → `expired` / `unfilled`，不进胜率/Brier/grade**；
+  触及了但你没记录 `fill` → 自动 `simulated_fill`（做多按区间上沿、做空按下沿，从触价日起算，记 `fill_note`）——
+  所以想算真实战绩就及时 `fill`，忘了填系统会按最保守的价代你填
+- `track` 会标 regime 冲突：做多卡遇 TREND_DOWN/CRISIS、做空卡遇 TREND_UP → `⛔ regime 冲突`，只跟踪不 fill
 - 解析器识别的行：`**方向**`/`## 一句话观点`、`**周期**`/`有效期`、`入场：`、`止损：`、`目标：`、`盈亏比：`、`主观胜率：`、`仓位：`；其余段落整段存进记录
 - 期望值 = 胜率 × 目标幅度 − (1−胜率) × 止损幅度（示例：0.45×17.0 − 0.55×5.9 = +4.4%）；胜率是主观先验，对账后才知道准不准
 

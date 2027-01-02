@@ -101,6 +101,9 @@ export SEC_USER_AGENT="quant-research you@example.com"     # 推荐写进 ~/.zsh
 
 ## 三条约束
 
+0. **主源挂了会自动降级（2027-01-02 新增）**：`get_provider()` 默认返回 `FallbackProvider(Longbridge → 东财日线 → yfinance 日线 → 腾讯报价 → 本地日线缓存)`；
+   每次降级记入 `data_adapter.fallback_events()`，`run_daily` 报告头与 `scan` 会打「⚠️ 数据源降级」——备用源只有日线、非官方、可能滞后，
+   结论按日线口径读；`QUANT_FALLBACK=0` 可关闭。主源成功时会把日线缓存到 `quant-core/output/cache/kline/`，全挂时至少有上一份。
 1. **单一数据源只能作为提示，不能作为交易依据**
 2. **可疑数据标记而非静默修正**——宁可少用一个点，不用假数据点
 3. **取不到就报错**，不编造

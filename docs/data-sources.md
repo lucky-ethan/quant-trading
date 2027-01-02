@@ -4,6 +4,13 @@
 
 ## 一、已接入
 
+### 主数据源自动降级（2027-01-02 新增）
+
+`get_provider()` 默认是 `FallbackProvider`：**Longbridge 失败 → 东财日线（push2his，前复权 1000 根）→ yfinance 日线 → 腾讯报价（仅 quote，qt.gtimg.cn）→ 本地日线缓存**（`quant-core/output/cache/kline/`，主源成功时自动写）。
+- 每次降级记入 `data_adapter.fallback_events()`；`run_daily` 报告头与 `scan` 输出会打「⚠️ 数据源降级 N 次（Longbridge → …）」；
+- 备用源只有日线、非官方、可能滞后/限流（实测 2027-01-01 Longbridge 掉线同日 Yahoo 也在限流，腾讯报价仍可用）→ 报告必须按日线口径读；
+- 关闭降级：`export QUANT_FALLBACK=0`。
+
 ### 主数据源 · Longbridge CLI（必需）
 
 | 能力 | 状态 | 备注 |

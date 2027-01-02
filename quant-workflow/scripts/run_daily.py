@@ -506,6 +506,17 @@ def main():
     report = build_report(mkt, rows, mom, gate=gate,
                           skip_audit=getattr(args, 'no_audit', False),
                           macro=macro)
+    # 2027-01-02 新增：数据源降级提示（主源 Longbridge 失败 → yfinance 日线兜底）
+    try:
+        from data_adapter import fallback_events
+        _fb = fallback_events()
+        if _fb:
+            _syms = "、".join(sorted({x["symbol"] for x in _fb})[:8])
+            report = (f"> ⚠️ **数据源降级 {len(_fb)} 次**：Longbridge 失败 → {_fb[0]['to']} 兜底（{_syms}）。"
+                      "备用源只有日线、非官方、可能延迟——结论按日线口径读，关键价位/盘中判断需主源恢复后复核。\n\n"
+                      + report)
+    except Exception:  # noqa: BLE001
+        pass
     OUT.mkdir(parents=True, exist_ok=True)
     # --date 给了就用它做文件名（补跑历史），否则用今天
     stamp = args.date or datetime.now(ZoneInfo("Asia/Shanghai")).strftime("%Y-%m-%d")

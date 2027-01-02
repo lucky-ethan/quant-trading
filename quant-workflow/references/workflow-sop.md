@@ -303,7 +303,8 @@ python3 ../../quant-core/scripts/yf_estimates.py NVDA.US                     # �
 python3 ../../quant-workflow/scripts/validate_report.py ~/work/AI量化/个股分析/nvda-thesis-20261229.md --profile thesis
 # 2) 落库：解析观点卡 → decisions.jsonl + 卡片副本 journal/cards/（纯文本，无数据库）
 python3 ../../quant-history/scripts/journal.py add --from-card ~/work/AI量化/个股分析/nvda-thesis-20261229.md
-# 3) 执行三态（2026-12-30）：每天 track；进了区间成交了才 fill；放弃就 cancel
+# 3) 执行三态（2026-12-30）：每天先 review（到期对账）再 track；进了区间成交了才 fill；放弃就 cancel
+python3 ../../quant-history/scripts/journal.py review
 python3 ../../quant-history/scripts/journal.py track
 python3 ../../quant-history/scripts/journal.py fill <id> --entry 134.5 --shares 10
 python3 ../../quant-history/scripts/journal.py cancel <id> --reason "未回踩"
@@ -320,6 +321,7 @@ python3 ../../quant-history/scripts/journal.py equity --record <账户净值>   
 1. 一屏写清：**一句话观点（有方向）→ 分歧点（共识 vs 我的不同）→ 最强反方 → 催化剂与时间窗 → 赔率与仓位 → 期权隐含与估值锚 → 证伪条件 → 跟踪点 → 数据边界**
 2. **单票观点不是统计证据**：置信度标 ⚠️ 观点，**仓位 ≤1%（观点仓）**；要 >1% 必须走 ✅ 证据或完整报告正常流程
 3. 主观胜率必须给数（先验），到期由 `journal.py review` 用真实行情打分，`stats` 算 **Brier** 看你的概率准不准
+   （未 fill 的卡：未触及区间→expired 不计统计；触及→模拟成交、按保守价，带 `simulated_fill` 标记）
 4. **最强反方（含数字）+ 期权隐含对照**（ATM IV → 1σ vs 止损/目标；forward P/E = 现价 ÷ 一致预期 EPS）：赔率要对齐「市场定价的波动」和「盈利锚」，不能只拿技术位拍
 5. 没观点就写「不做，等 X 条件」——也是合规观点卡；**禁止**「需关注 / 视情况」
 

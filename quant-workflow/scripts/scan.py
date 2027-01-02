@@ -776,6 +776,16 @@ def main():
         # 2027-01-02 修：部分扫描也不写 signals.jsonl，避免调试把快照灌成 60+ 条
         print("（部分扫描：不写 signals.jsonl 信号日志）")
 
+    # 2027-01-02 新增：数据源降级提示（Longbridge 失败 → yfinance 日线兜底）
+    try:
+        from data_adapter import fallback_events
+        _fb = fallback_events()
+        if _fb:
+            _fsyms = "、".join(sorted({x["symbol"] for x in _fb})[:5])
+            print(f"⚠️ 数据源降级 {len(_fb)} 次（Longbridge → {_fb[0]['to']}）：{_fsyms} —— 日线口径，关键结论需复核")
+    except Exception:  # noqa: BLE001
+        pass
+
 
 if __name__ == "__main__":
     main()
