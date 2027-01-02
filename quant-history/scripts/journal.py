@@ -451,6 +451,14 @@ def review(today: str | None = None) -> list[dict]:
         hit_stop = first_hit == "stop" or first_hit == "both"
         hit_target = first_hit == "target" or first_hit == "both"
 
+        # MAE / MFE（2027-01-02 新增）：持窗内相对入场价的最大不利 / 最大有利偏移
+        if sign > 0:
+            mae = (float(lo_vals.min()) / float(entry) - 1) * 100
+            mfe = (float(hi_vals.max()) / float(entry) - 1) * 100
+        else:
+            mae = (float(entry) / float(hi_vals.max()) - 1) * 100
+            mfe = (float(entry) / float(lo_vals.min()) - 1) * 100
+
         exit_px = float(df["close"].iloc[idx])
         ret = (exit_px / float(entry) - 1) * 100 * sign
         # 基准同期收益
@@ -497,6 +505,8 @@ def review(today: str | None = None) -> list[dict]:
             "outcome": outcome,
             "exit_reason": exit_reason,          # stop / target / time —— 归因第一层
             "direction_right": (abs(ret) > 1e-9) and (ret > 0),
+            "mae_pct": round(mae, 2),
+            "mfe_pct": round(mfe, 2),
         })
         changed = True
     if changed:

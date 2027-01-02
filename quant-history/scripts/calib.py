@@ -61,6 +61,37 @@ def _is_trading_day(d: str) -> bool:
             return True
 
 
+def prune_non_trading(path: Path = SIGNALS) -> dict:
+    """清理 signals.jsonl 里「非交易日」的调试残留记录（2027-01-02 新增）。
+
+    背景：手调 --force 扫描会在周末/假日写入快照（12-13 周日 16 条、1-1 假日 90 条、1-2 周六 15 条），
+    虽然 load_snapshots 已过滤它们，但文件体积被灌到 148 条。这里把非交易日的行删掉（写回原文件，原子替换）。
+    返回 {"removed": n, "kept": m, "days": [...]}。
+    """
+    if not path.exists():
+        return {"removed": 0, "kept": 0, "days": []}
+    keep, drop_days = [], {}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            r = json.loads(line)
+        except Exception:
+            keep.append(line)
+            continue
+        day = str(r.get("ts") or "")[:10]
+        if day and not _is_trading_day(day):
+            drop_days[day] = drop_days.get(day, 0) + 1
+            continue
+        keep.append(line)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text("\n".join(keep) + ("\n" if keep else ""), encoding="utf-8")
+    tmp.replace(path)
+    return {"removed": sum(drop_days.values()), "kept": len(keep),
+            "days": {k: v for k, v in sorted(drop_days.items())}}
+
+
 def load_snapshots(path: Path = SIGNALS, trading_only: bool = True) -> dict[str, dict]:
     """{日期: {symbol: 当日最后一次记录}}。
 
@@ -260,7 +291,13 @@ def main() -> int:
     ap.add_argument("--signals", default=None)
     ap.add_argument("--horizon", type=int, default=1,
                     help="对账游标：1=次日（默认）；3/5=一周尺度（2027-01-02 新增）")
+    ap.add_argument("--prune", action="store_true",
+                    help="清理 signals.jsonl 里非交易日（周末/假日）的调试残留记录")
     a = ap.parse_args()
+    if a.prune:
+        pr = prune_non_trading(Path(a.signals) if a.signals else SIGNALS)
+        print(f"清理非交易日快照：移除 {pr['removed']} 条，保留 {pr['kept']} 条"
+              f"（{', '.join(f'{k}:{v}' for k, v in pr['days'].items()) or '无'}）")
     res = run(Path(a.signals) if a.signals else SIGNALS, horizon=a.horizon)
     if a.json:
         print(json.dumps({k: v for k, v in res.items() if k != "pairs"}, ensure_ascii=False, indent=2, default=str))

@@ -191,5 +191,17 @@ check("calib: 样本 <30 → verdict 明说只记录不解读", "只记录不解
 _r2 = _cal.run(_sig3, horizon=1)
 check("calib: horizon=1 → 3 对样本", _r2["n_pairs"] == 3)
 
+# prune：非交易日残留清理（2027-01-02）
+_td4 = Path(_tf.mkdtemp())
+_sig4 = _td4 / "signals.jsonl"
+_sig4.write_text("\n".join(_json.dumps(x) for x in [
+    {"ts": "2026-12-30T06:00:00+08:00", "symbol": "X.US", "close": 100.0, "grade": "C"},
+    {"ts": "2027-01-02T10:00:00+08:00", "symbol": "X.US", "close": 101.0, "grade": "C"},
+    {"ts": "2027-01-01T10:00:00+08:00", "symbol": "Y.US", "close": 50.0, "grade": "B"},
+]), encoding="utf-8")
+_pr = _cal.prune_non_trading(_sig4)
+check("prune: 移除 2 条非交易日（1-2 周六 / 1-1 假日），保留 1 条", _pr["removed"] == 2 and _pr["kept"] == 1)
+check("prune: 文件只剩交易日那一行", len(_sig4.read_text(encoding="utf-8").splitlines()) == 1)
+
 print(f"\n结果：{PASS} 通过 / {FAIL} 失败")
 sys.exit(1 if FAIL else 0)
