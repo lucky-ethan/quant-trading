@@ -344,6 +344,8 @@ THESIS_SECTIONS = {
     "最强反方": "如果我看错，最可能错在哪（必须含数字）",
     "催化剂与时间窗": "能验证观点的事件 + 日期或时间跨度",
     "赔率与仓位": "入场 / 止损 / 目标 / 盈亏比 / 主观胜率 / 仓位（观点仓 ≤1%）",
+    "方向判断": "这段只写方向：做多 / 做空 / 区间 / 不明（不写目标价）",
+    "尺度判断": "这段只写幅度：目标 / 止损 / 盈亏比 / 1σ / ATR（不写方向词）",
     "期权隐含与估值锚": "ATM IV → 1σ 区间 vs 止损/目标；forward P/E（现价 ÷ 一致预期 EPS）",
     "证伪条件": "可量测的失效阈值（必须含数字）",
     "跟踪点": "之后每天/每周要盯什么",
@@ -396,7 +398,47 @@ def validate_thesis(text: str) -> dict:
     for nm, pat in (("止损", r"止损"), ("目标", r"目标"), ("盈亏比/赔率", r"盈亏比|赔率|\d+\s*R"), ("胜率/概率", r"胜率|概率")):
         add(f"赔率-{nm}", bool(re.search(pat, odd)), "有" if re.search(pat, odd) else f"缺{nm}")
     add("赔率含数字", _has_number(odd), "含数字" if _has_number(odd) else "没有任何数字")
-    pm = re.search(r"仓位[^\n]{0,24}?(\d+(?:\.\d+)?)\s*%", odd)
+
+    # 方向 vs 尺度 分两段（2027-01-02 新增）：12-31 教训——方向对、尺度错，或两段混在一起谁也说不清
+    seg_dir = body("方向判断")
+    seg_sz = body("尺度判断")
+    d_dir_ok = bool(re.search(r"做多|做空|看多|看空|偏多|偏空|区间|震荡|不明", seg_dir)) and len(seg_dir.strip()) >= 12
+    d_sz_ok = bool(re.search(r"目标|止损|盈亏|1\s*σ|1σ|ATR|波动|幅度|赔率|R\b", seg_sz)) and _has_number(seg_sz)
+    add("方向判断（这段只说方向）", d_dir_ok,
+        "有方向" if d_dir_ok else "缺「方向判断」段或未写方向/区间/不明")
+    add("尺度判断（这段只说幅度）", d_sz_ok,
+        "有幅度与数字" if d_sz_ok else "缺「尺度判断」段（要么写目标/止损/盈亏比/1σ，要么写「尺度无法判断」）")
+    # 两段互不越界：方向段不许写目标价，尺度段不许写方向词
+    no_target_in_dir = not bool(re.search(r"目标[：:]?\s*\d", seg_dir)) if seg_dir else True
+    no_dir_in_size = not bool(re.search(r"做多|做空|看多|看空", seg_sz)) if seg_sz else True
+    add("方向与尺度不混写", no_target_in_dir and no_dir_in_size,
+        "两段各自独立" if (no_target_in_dir and no_dir_in_size) else "方向段写了目标价 或 尺度段写了方向——两段必须分开审")
+
+    # 风险预算反推股数（2027-01-02）：观点仓 = 风险预算 / 止损距离；必须写清每股数与止损距离
+    rb = re.search(r"股数[^\n]{0,12}?(\d+)", odd)
+    rd = re.search(r"止损距离[^\n]{0,12}?(\d+(?:\.\d+)?)%", odd)
+    if rb and rd:
+        try:
+            sh = float(rb.group(1)); dist = float(rd.group(1)) / 100.0
+            implied = sh * dist * 100
+            rm = (re.search(r"权益[×x*]\s*(\d+(?:\.\d+)?)%", odd)
+                  or re.search(r"风险[^\n]{0,10}?(\d+(?:\.\d+)?)%\s*权益", odd)
+                  or re.search(r"风险预算\s*(\d+(?:\.\d+)?)%", odd))
+            budget = float(rm.group(1)) if rm else None
+            # 口径：股数 = floor(预算 / 止损距离) → implied 可以是 budget 的 0~1 倍（取整向下）
+            ok = budget is not None and (0 <= implied <= budget + 0.05) and (implied >= budget * 0.3 or sh == 0)
+            if budget is not None and implied > budget + 0.05:
+                ok = False
+            add("风险预算反推股数自洽", ok,
+                f"股数 {int(sh)} × 止损距离 {dist*100:.1f}% = {implied:.2f}% 权益" + (f"（预算 {budget}%）" if budget else "（缺「风险预算 X% 权益」）")
+                + ("" if ok else " —— 超过预算或与预算不符：股数必须 ≤ floor(预算/止损距离)"))
+        except Exception:
+            add("风险预算反推股数自洽", False, "股数/止损距离解析失败")
+    else:
+        add("风险预算反推股数", False, "赔率与仓位段要写「股数 N（= 风险预算 ÷ 止损距离）」与「止损距离 x%」")
+    # 2027-01-02 修：优先取「- 仓位：x%」这一行（行内其它百分比是权益/风险预算，会误当仓位）；
+    #   「≤1%」是上限声明本身，按 ≤1% 算通过
+    pm = re.search(r"仓位[：:]\s*(?:≤\s*)?(\d+(?:\.\d+)?)\s*%", odd)
     if pm:
         pv = float(pm.group(1))
         ok = pv <= 1.0
@@ -438,6 +480,12 @@ def validate_thesis(text: str) -> dict:
 
     hits = [w for w in FORBIDDEN_PHRASES if w in text]
     add("无依据表述", len(hits) == 0, "无" if not hits else f"出现禁用短语：{'、'.join(hits[:4])}")
+
+    # 2027-01-02 新增：过期闸门不得当其有效 —— 卡里若写「闸门」乘数，必须同时写快照日期/「已过期」声明
+    if re.search(r"闸门|gate", text):
+        stale_ok = bool(re.search(r"已过期|快照日期|人工周报|stale|过期", text))
+        add("引用闸门需带快照日期/过期声明", stale_ok,
+            "有快照日期/过期声明" if stale_ok else "卡里写了闸门乘数，但没写快照日期或「已过期」——过期数据不得当有效")
 
     failed = [c for c in checks if not c["passed"]]
     total = len(checks)

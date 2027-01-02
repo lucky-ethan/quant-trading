@@ -176,5 +176,20 @@ check("calib: 次日收益 = (98/100-1) = -2%", _res["n_pairs"] == 1 and abs(_re
 _g = _res["by_grade"]
 check("calib: 按 grade 分组 C 得 -2%", _g.get("C", {}).get("n") == 1 and abs(_g["C"]["avg_ret_pct"] + 2.0) < 1e-6)
 
+# ---- 校准多日游标 + 可统计性结论（2027-01-02）----
+_td3 = Path(_tf.mkdtemp())
+_sig3 = _td3 / "signals.jsonl"
+_rows3 = []
+for i, (d, px) in enumerate([("2026-12-28", 100.0), ("2026-12-29", 102.0),
+                             ("2026-12-30", 101.0), ("2026-12-31", 104.0)]):
+    _rows3.append({"ts": f"{d}T06:00:00+08:00", "symbol": "X.US", "close": px,
+                   "grade": "C", "action": "观察", "regime": "NEUTRAL"})
+_sig3.write_text("\n".join(_json.dumps(x) for x in _rows3), encoding="utf-8")
+_r3 = _cal.run(_sig3, horizon=3)
+check("calib: horizon=3 → 12-28 对 12-31（+4.0%）", _r3["n_pairs"] == 1 and abs(_r3["pairs"][0]["ret_pct"] - 4.0) < 1e-6)
+check("calib: 样本 <30 → verdict 明说只记录不解读", "只记录不解读" in _r3["verdict"])
+_r2 = _cal.run(_sig3, horizon=1)
+check("calib: horizon=1 → 3 对样本", _r2["n_pairs"] == 3)
+
 print(f"\n结果：{PASS} 通过 / {FAIL} 失败")
 sys.exit(1 if FAIL else 0)

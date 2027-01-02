@@ -97,12 +97,26 @@ def _next_day(days: list[str], d: str) -> str | None:
     return days[i + 1] if i + 1 < len(days) else None
 
 
-def build_pairs(snaps: dict[str, dict]) -> list[dict]:
-    """(日期, 标的) → 次日涨跌 的样本。"""
+def _day_after(days: list[str], d: str, h: int) -> str | None:
+    """d 之后第 h 个交易日（h=1 即次日）。超界返回最后一个可用。"""
+    try:
+        i = days.index(d)
+    except ValueError:
+        return None
+    j = i + max(1, int(h))
+    return days[j] if j < len(days) else None
+
+
+def build_pairs(snaps: dict[str, dict], horizon: int = 1) -> list[dict]:
+    """(日期, 标的) → 次日（或第 h 个交易日）涨跌 的样本。
+
+    horizon 默认 1（次日对账）；3/5 可看「一周尺度」的校准（2027-01-02 新增，
+    对应观点卡 10 日有效期里「先看一周」的口径）。
+    """
     days = sorted(snaps)
     out: list[dict] = []
     for d in days:
-        nd = _next_day(days, d)
+        nd = _day_after(days, d, horizon)
         if not nd:
             continue
         for sym, r in snaps[d].items():
@@ -114,7 +128,7 @@ def build_pairs(snaps: dict[str, dict]) -> list[dict]:
                 continue
             ret = (float(c1) / float(c0) - 1) * 100
             out.append({
-                "date": d, "next": nd, "symbol": sym,
+                "date": d, "next": nd, "symbol": sym, "horizon": int(horizon),
                 "grade": r.get("grade"), "action": r.get("action") or "",
                 "regime": r.get("regime"),
                 "ret_pct": round(ret, 3),
@@ -174,27 +188,50 @@ def reliability_bins(pairs: list[dict], bins: int = 5) -> list[dict]:
     return rows
 
 
-def run(path: Path = SIGNALS) -> dict:
+MIN_N = 30   # 业界下限（n<30 不下结论）
+
+
+def verdict(by_grade: dict, n_pairs: int) -> str:
+    """一句可执行结论：样本够不够、能不能下结论。"""
+    if n_pairs < MIN_N:
+        return f"样本 {n_pairs} < {MIN_N}：**只记录不解读**，等每日 06:00 累积（每个交易日 +N 只 ≈ 每月 +200）"
+    gs = [(k, v) for k, v in by_grade.items() if v.get("n", 0) >= MIN_N // 3]
+    if not gs:
+        return f"样本 {n_pairs} ≥ {MIN_N}，但各 grade 分组仍 < {MIN_N // 3}：继续积累"
+    best = max(gs, key=lambda kv: kv[1]["avg_ret_pct"])
+    return (f"样本 {n_pairs} 已够：{best[0]} 组次日平均 {best[1]['avg_ret_pct']:+.2f}% 最高——"
+            f"但这只是「next-day 方向」，不等于 grade 的判断力；请对照 win_rate 与 by_action")
+
+
+def run(path: Path = SIGNALS, horizon: int = 1) -> dict:
     snaps = load_snapshots(path)
-    pairs = build_pairs(snaps)
+    pairs = build_pairs(snaps, horizon=horizon)
     by_grade = group_stats(pairs, lambda p: p["grade"] or "?")
     by_action = group_stats(pairs, lambda p: "能动手" if ("等待" not in p["action"] and "观察" not in p["action"]) else "观望")
     by_regime = group_stats(pairs, lambda p: p["regime"] or "?")
     return {
         "days": sorted(snaps),
+        "horizon": int(horizon),
         "n_pairs": len(pairs),
         "by_grade": by_grade,
         "by_action": by_action,
         "by_regime": by_regime,
         "brier": brier(pairs),
+        "verdict": verdict(by_grade, len(pairs)),
         "pairs": pairs,
     }
 
 
 def render(res: dict) -> str:
-    L = [f"📊 预测校准（次日对账）· {len(res['days'])} 个快照日 · {res['n_pairs']} 个样本"]
+    h = int(res.get("horizon") or 1)
+    L = [f"📊 预测校准（{'次日' if h == 1 else f'{h} 日'}对账）· {len(res['days'])} 个快照日 · {res['n_pairs']} 个样本"]
+    if res.get("verdict"):
+        L.append(f"> {res['verdict']}")
     if res["n_pairs"] == 0:
-        L.append("（还没有足够的相邻交易日快照：至少要有 2 天以上 signals.jsonl）")
+        if h > 1:
+            L.append(f"（现有快照日数 {len(res['days'])} 不足：{h} 日游标需要至少 {h + 1} 个相邻交易日快照）")
+        else:
+            L.append("（还没有足够的相邻交易日快照：至少要有 2 天以上 signals.jsonl）")
         return "\n".join(L)
 
     def _tbl(d, title):
@@ -221,8 +258,10 @@ def main() -> int:
     ap.add_argument("--json", action="store_true")
     ap.add_argument("--min-n", type=int, default=1, dest="min_n")
     ap.add_argument("--signals", default=None)
+    ap.add_argument("--horizon", type=int, default=1,
+                    help="对账游标：1=次日（默认）；3/5=一周尺度（2027-01-02 新增）")
     a = ap.parse_args()
-    res = run(Path(a.signals) if a.signals else SIGNALS)
+    res = run(Path(a.signals) if a.signals else SIGNALS, horizon=a.horizon)
     if a.json:
         print(json.dumps({k: v for k, v in res.items() if k != "pairs"}, ensure_ascii=False, indent=2, default=str))
     else:

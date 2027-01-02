@@ -110,3 +110,40 @@ def short_size(equity: float, entry: float, stop: float, *,
         "budget_left": round(budget_left, 2),
     })
     return out
+
+
+def thesis_size(equity: float, entry: float, stop: float, *, risk_pct: float = 0.25,
+                position_cap_pct: float = 1.0, target: float | None = None) -> dict:
+    """观点卡（thesis）仓位：先定风险、再反推股数（2027-01-02 新增）。
+
+    口径（与 thesis-card.md 一致）：
+      观点仓上限   = 权益 × 1%（position_cap_pct）
+      单笔风险预算 = 权益 × 0.25%（risk_pct；保底 0.05%，观点轨道不是统计证据）
+      股数 = floor( 风险预算 / (入场 − 止损) )，再用观点仓上限封顶；不足 1 股 → 0 并说明。
+    返回 capped_by 写明哪条约束卡住。
+    """
+    out = {"shares": 0, "notional": 0.0, "notional_pct": 0.0, "risk_amount": 0.0,
+           "risk_pct_actual": 0.0, "capped_by": [], "reject": ""}
+    if equity <= 0 or entry <= 0 or stop <= 0 or stop >= entry:
+        out["reject"] = "权益>0 且 入场>止损>0 才可算"
+        return out
+    per_share = entry - stop
+    risk_amt = equity * risk_pct / 100.0
+    by_risk = int(math.floor(risk_amt / per_share))
+    by_cap = int(math.floor(equity * position_cap_pct / 100.0 / entry))
+    shares = min(by_risk, by_cap)
+    if shares <= 0:
+        out["reject"] = (f"0 股：止损 {per_share:.2f}/股（{(1-stop/entry)*100:.1f}%）× 1 股就超过 "
+                         f"观点仓上限 {equity*position_cap_pct/100:.0f} 元，或风险预算 {risk_amt:.0f} 元不够 1 股")
+        return out
+    out.update({
+        "shares": shares,
+        "notional": round(shares * entry, 2),
+        "notional_pct": round(shares * entry / equity * 100, 2),
+        "risk_amount": round(shares * per_share, 2),
+        "risk_pct_actual": round(shares * per_share / equity * 100, 3),
+        "capped_by": (["观点仓上限"] if by_cap <= by_risk else ["单笔风险预算"]),
+    })
+    if target and target > entry:
+        out["rr"] = round((target - entry) / per_share, 2)
+    return out

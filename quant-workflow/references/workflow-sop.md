@@ -359,7 +359,7 @@ python3 ../../quant-history/scripts/journal.py equity --record <账户净值>   
 | TREND_DOWN | ✅ | 只做反抽/做空，不追多 | 0.5 |
 | CRISIS | ❌ | — | 0 |
 
-短线入口：`short_scan.py --watchlist <组>`，细则见 `short-term-playbook.md`。
+短线入口：`short_scan.py --watchlist <组>`，细则见 `event-driven-playbook.md`（附录）。
 
 **注意**：状态判断用**日线**。分钟线 ADX 噪音大，容易一天切换好几次。
 

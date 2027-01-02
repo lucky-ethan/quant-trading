@@ -142,9 +142,9 @@ python3 -c "import events;print(events.effective_weight('2026-12-11T21:00:00Z'))
 | 工作流 SOP（组合层 + 技术层六步） | `references/workflow-sop.md` |
 | 输出模板（结构 + 反例 + 校验） | `references/output-template.md` |
 | **退出策略**（止损/止盈/时间止损） | `references/exit-strategy.md` |
-| **趋势判断**（分层/波动率/相关性/周期） | `references/trend-forecast.md` |
-| **Gamma 挤压**（机制详解；核心规则已并入分析框架） | `references/gamma-squeeze.md` |
-| **短线操作手册**（1–5 日：RSI2 超跌反弹 / 20 日突破 / 缺口统计 / 时间止损） | `references/short-term-playbook.md` |
+| **趋势判断**（分层/波动率/相关性/周期；2027-01-02 由 trend-forecast.md 合并为附录） | `references/operating-manual.md` 附录 |
+| **Gamma 挤压**（机制 + 边界；2027-01-02 由 gamma-squeeze.md 合并为附录 A） | `references/analysis-framework.md` 附录 A |
+| **短线操作手册**（已否定存档；2027-01-02 由 short-term-playbook.md 合并为附录） | `references/event-driven-playbook.md` 附录 |
 | **事件驱动手册**（指数纳入/解禁/舆论炸弹：分层触发 + 15m 确认 + T+2） | `references/event-driven-playbook.md` |
 | **证据台账**（每条规则的状态/样本/结果/复现命令；写计划前先查） | `references/evidence-registry.md` |
 | **观点卡**（实质意见第一屏：一句话观点/分歧点/最强反方/催化剂/赔率/期权隐含与估值锚/证伪/跟踪；单票 ⚠️ 轨道 ≤1%） | `references/thesis-card.md` |
@@ -244,7 +244,7 @@ python3 scripts/short_scan.py --symbols NVDA.US AMD.US --backtest   # 附 4 年�
 ```
 
 - 止损 1.5×ATR，时间止损 3–5 个交易日；`short_route` 只在 CRISIS（VIX>30）否决
-- 输出是「条件命中 + 参考价位」，结论按 `references/short-term-playbook.md` 写成**短线决策卡**
+- 输出是「条件命中 + 参考价位」，结论按 `references/event-driven-playbook.md（附录：短线操作手册）` 写成**短线决策卡**
   （`validate_report.py card.md --profile card` 校验）
 - 做完记进 `quant-history/scripts/journal.py`，到期自动对账（真实收益 + 相对 SPY 超额）
 

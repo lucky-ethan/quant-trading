@@ -350,6 +350,13 @@ def parse_card(text: str) -> dict:
     conf_m = re.search(r"置信度[：:]\s*([^｜|\n]+)", t)
 
     em = re.search(r"入场[：:]\s*([\d.]+)\s*[–\-—~至到]\s*([\d.]+)", t)
+    entry = _num(t, r"入场[：:]\s*([\d.]+)")
+    stop = _num(t, r"止损[：:]\s*([\d.]+)")
+    target = _num(t, r"目标[：:]\s*([\d.]+)")
+    # 2027-01-02 新增：场外口径 —— 「止损距离 x%」+「股数 N」+「风险预算 x% 权益」（观点卡按风险预算反推股数）
+    sd_m = re.search(r"止损距离[^\n]{0,16}?(\d+(?:\.\d+)?)%", t)
+    sh_m = re.search(r"股数[^\n]{0,12}?(\d+)", t)
+    rp_m = re.search(r"风险(?:预算|金额)[^\n]{0,12}?(\d+(?:\.\d+)?)%", t)
     return {
         "symbol": symbol,
         "direction": direction,
@@ -362,6 +369,9 @@ def parse_card(text: str) -> dict:
         "odds": _num(t, r"盈亏比[：:]\s*([\d.]+)"),
         "probability": round(prob / 100, 4) if prob is not None else None,
         "position_pct": pos,
+        "stop_dist_pct": float(sd_m.group(1)) if sd_m else None,
+        "shares": int(sh_m.group(1)) if sh_m else None,
+        "risk_budget_pct": float(rp_m.group(1)) if rp_m else None,
         "confidence": conf_m.group(1).strip() if conf_m else "",
         "thesis": view.replace("\n", " ").strip()[:600],
         "consensus": _sec(t, "分歧点")[:800],
@@ -1098,6 +1108,23 @@ def main():
               f"{rec['horizon']}日{extra}")
         if rec.get("card_path"):
             print(f"  卡片副本：{rec['card_path']}")
+        # 2027-01-02：风险预算反推股数（卡里写了股数用卡里的；没写就给建议）
+        try:
+            _entry = rec.get("entry") or rec.get("entry_high") or 0
+            _stop = rec.get("stop") or 0
+            if rec.get("shares") is not None:
+                print(f"  股数（卡内声明）：{rec['shares']} ｜ 止损距离 "
+                      f"{rec.get('stop_dist_pct')}% ｜ 风险预算 {rec.get('risk_budget_pct')}% 权益")
+            elif _entry and _stop:
+                import sizing as _sz
+                _rv = _sz.thesis_size(100000.0, _entry, _stop)
+                if _rv["shares"] > 0:
+                    print(f"  ⚠️ 卡内未写股数：按 10 万权益、风险预算 0.25% 反推 ≈ {_rv['shares']} 股"
+                          f"（{_rv['notional_pct']}% 仓位，风险 {_rv['risk_pct_actual']}% 权益）——请按自己权益重算并补进卡里")
+                else:
+                    print(f"  ⚠️ 卡内未写股数，10 万权益按风险预算算 0 股：{_rv['reject']}")
+        except Exception as _e:
+            print(f"  （股数提示跳过：{type(_e).__name__}）")
         # 2027-01-02 新增：到期提醒（新卡没有自动对账任务，必须提醒人去建/去跑 review）
         try:
             from datetime import timedelta

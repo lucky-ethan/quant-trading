@@ -528,6 +528,20 @@ def main():
                     "macro": macro},
                    ensure_ascii=False, indent=2, default=str), encoding="utf-8")
 
+    # 2027-01-02 新增：每天把「预测校准（次日对账）」快照写一份到 output/calib_latest.json，
+    # 并在终端打一行结论（样本 <30 只记录不解读）——让「准不准」这个问题每天有数字可见
+    try:
+        import sys as _sys
+        _sys.path.insert(0, str(BASE.parent / "quant-history" / "scripts"))
+        import calib as _cal
+        _cv = _cal.run()
+        _cv_snap = {k: v for k, v in _cv.items() if k != "pairs"}
+        (OUT / "calib_latest.json").write_text(
+            json.dumps(_cv_snap, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
+        print(f"\n📊 预测校准：{_cv.get('verdict', '')}", flush=True)
+    except Exception as e:
+        print(f"[校准] calib 跳过：{type(e).__name__}: {e}", flush=True)
+
     print("\n" + report)
     msg = f"\n已保存：{local}"
     if ARCHIVE:

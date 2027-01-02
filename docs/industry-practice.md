@@ -53,4 +53,4 @@
 2. **市况闸门**：原 ADX≥25 只占 26% 交易日，Hurst 的 R/S 估计在 250 点上系统上偏（H≤0.45 出现率 0% → 恒定投趋势票）。
    现在：去掉 Hurst 投票、ADX 阈值 ≤25 给 3 票 / ≥20 给 2 票 / <18 震荡 2 票、ER 0.30/0.20；趋势市况约 31–48%。
 
-> 这两条改动的实证记录在 `quant-workflow/references/short-term-playbook.md` 与 `analysis-framework.md` 第六部分。
+> 这两条改动的实证记录在 `quant-workflow/references/event-driven-playbook.md（附录：短线操作手册）` 与 `analysis-framework.md` 第六部分。

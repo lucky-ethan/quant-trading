@@ -119,7 +119,7 @@
 | `validate_report.py` | 自动检测：缺数据边界、论据无数字、出现禁用短语 |
 | `analogy-method.md` | 样本不足就说不构成结论，不硬给胜率 |
 | `noise-detection.md` | 多重比较、伪相关都是"无依据推论"的变体 |
-| `gamma-squeeze.md` | 明说算不了 GEX，只做定性推断 |
+| `analysis-framework.md`（附录 A） | 明说算不了 GEX，只做定性推断 |
 
 ## 一个自我检查清单
 

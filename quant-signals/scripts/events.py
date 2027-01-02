@@ -364,6 +364,60 @@ def check(symbols: list[str], days_ahead: int = 30,
     return out
 
 
+# 2027-01-02 新增：同一方向的事件只降一次（取最严），不连乘/连降。
+# 12-31 复盘：grade 被 regime 定一次、再被多个事件（新闻密集+财报临近+指数事件）各降 1-2 级，
+# 最终 grade 是谁也说不清。现在 select_events() 按「方向」挑出最严的一条，apply 只作用一次。
+_DIR_BY_REASON = [
+    ("财报", "earnings"), ("新闻密集", "news"), ("指数", "index"),
+    ("停牌", "halt"), ("跳空", "gap"), ("公告", "filing"),
+]
+
+
+def _infer_direction(reasons: list[str], raw_key: str) -> str:
+    """把 event dict 的键/理由映射成事件方向（earnings / news / index / other…）。"""
+    for kw, d in _DIR_BY_REASON:
+        if any(kw in str(r) for r in reasons or []):
+            return d
+    return str(raw_key or "other")
+
+
+class _EventList(list):
+    """既像 list（direction/penalty/reasons 列表）又像 dict（按方向取最严）。"""
+    def __init__(self, seq=None):
+        super().__init__(seq or [])
+
+    def get(self, k, default=None):
+        if k == "events":
+            return list(self)
+        return default
+
+    def items(self):
+        return [(i, x) for i, x in enumerate(self)]
+
+
+def select_events(ev) -> list[dict]:
+    """从事件集合里挑「同一方向取最严」的代表事件。
+
+    输入可以是 dict{方向: {penalty, reasons}} 或 list[{penalty, reasons}]。
+    输出按 penalty 降序（同 penalty 保留先出现的），每项带 direction/penalty/reasons。
+    """
+    out = []
+    if isinstance(ev, dict):
+        for k, v in (ev or {}).items():
+            if isinstance(v, dict) and int(v.get("penalty") or 0) > 0:
+                d = {"direction": _infer_direction(v.get("reasons") or [], k),
+                     "penalty": int(v["penalty"]), **v}
+                out.append(d)
+    else:
+        for i, v in enumerate(ev or []):
+            if isinstance(v, dict) and int(v.get("penalty") or 0) > 0:
+                d = {"direction": _infer_direction(v.get("reasons") or [], "ev%d" % i),
+                     "penalty": int(v["penalty"]), **v}
+                out.append(d)
+    out.sort(key=lambda x: -x["penalty"])
+    return out
+
+
 def apply(grade: str, ev: dict) -> tuple[str, str]:
     """把事件结果作用到评级上。返回 (新评级, 说明)。"""
     p = ev.get("penalty", 0)
@@ -372,6 +426,20 @@ def apply(grade: str, ev: dict) -> tuple[str, str]:
     new = downgrade(grade, p)
     note = "；".join(ev.get("reasons", []))[:160]
     return new, (f"{grade}→{new}（事件降级）：{note}" if new != grade else note)
+
+
+def apply_all(grade: str, events: list[dict]) -> tuple[str, str]:
+    """多个事件 → 同方向取最严，只降一次（返回新评级、理由链）。"""
+    picked = select_events(events or [])
+    if not picked:
+        return grade, ""
+    worst = picked[0]
+    new, note = apply(grade, worst)
+    reasons = []
+    for e in picked[:3]:
+        r = "；".join(e.get("reasons", []))[:80]
+        reasons.append(f"[{e['direction']}] {r}")
+    return new, (f"{grade}→{new}（事件降级 {worst['penalty']} 级）：" + " ｜ ".join(reasons))
 
 
 # ---------------------------------------------------------------- CLI

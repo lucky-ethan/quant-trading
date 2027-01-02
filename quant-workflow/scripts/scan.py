@@ -322,7 +322,12 @@ def analyze_symbol(provider, symbol: str, mkt: dict, deep: bool = False,
         out["event_block_new"] = event.get("block_new", False)
         out["event_news_burst"] = bool(((event.get("news") or {}).get("burst") or {}).get("burst"))
         base = out.get("grade", "C")
-        new_grade, note = ev_mod.apply(base, event)
+        # 2027-01-02：多个事件同方向只降一次（取最严）——前面已拒绝连降
+        if hasattr(ev_mod, "apply_all"):
+            new_grade, note = ev_mod.apply_all(base, [
+                {"penalty": event.get("penalty", 0), "reasons": event.get("reasons", [])}])
+        else:
+            new_grade, note = ev_mod.apply(base, event)
         if new_grade != base:
             out["grade"] = new_grade
             out["grade_reasons"] = [f"事件降级 {base}→{new_grade}: {note[:80]}"]

@@ -667,7 +667,7 @@ python3 quant-workflow/scripts/short_scan.py --symbols NVDA.US --backtest  # 4 �
 | **pullback** 超跌反弹 | 收盘>MA200 且 RSI(2)<10 或 破布林下轨 且 当日跌幅<8% | 收盘−1.5ATR，目标 1R/2R | 3 个交易日 |
 | **breakout** 突破延续 | 收盘>前 20 日高 且 量比≥1.2 且 ADX≥18 且 >MA20 | 收盘−1.5ATR，目标 1R/2R | 5 个交易日 |
 
-买卖判断仍交给模型，按 `quant-workflow/references/short-term-playbook.md` 写
+买卖判断仍交给模型，按 `quant-workflow/references/event-driven-playbook.md（附录：短线操作手册）` 写
 **短线决策卡**（`validate_report.py card.md --profile card` 校验）。
 `short_scan.py --backtest` 是这套短线的「诚实度测试」（近 500 日样本）：NVDA/AVGO/AMD 的
 pullback 5 日胜率 59–61%，而它们的 breakout 只有 17–26%；MU/INTC 反而 breakout 更好（55–60%）。

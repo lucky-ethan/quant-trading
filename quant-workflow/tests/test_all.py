@@ -490,6 +490,92 @@ _df2 = _pd.DataFrame({"open": _cl2, "high": [c + 1 for c in _cl2], "low": [c - 1
                       "close": _cl2, "volume": [1e6] * 12}, index=_idx)
 check("review 先触目标（先涨到目标）", _first_hit_scan(_df2, 5, 5, 95, 105) == "target")
 
+print("== 方向/尺度两段 + 风险预算反推股数（2027-01-02）==")
+import validate_report as _vr
+import copy as _copy
+_th = """# 观点卡 · NVDA.US · 2026-12-29
+
+> 置信度：⚠️ 初步｜仓位权限：≤1%（观点仓）｜有效期：10 个交易日
+
+## 一句话观点
+只在 133–137 回踩企稳时做多，目标 158，收盘跌破 127 认错。
+
+## 分歧点
+- 共识：卖方下修
+- 我的不同：EPS 仍在上修
+
+## 最强反方
+若跌破 127 则逻辑破坏，跌幅 −10.5%。
+
+## 催化剂与时间窗
+- 2027-01 评级快照
+- 下次财报
+
+## 方向判断
+偏多（看多），等回踩入场。
+
+## 尺度判断
+目标 +17.0%，止损 −5.9%，盈亏比 2.9:1。
+
+## 赔率与仓位
+- 入场：133–137
+- 止损：127（−5.9%）
+- 目标：158（+17.0%）
+- 盈亏比：2.9 : 1
+- 主观胜率：45% → 期望 +4.4%
+- 止损距离 5.9%
+- 股数 0（风险预算 0.25% 权益 ÷ 止损距离 5.9% → 不足 1 股）
+- 仓位：≤1%（观点仓）
+
+## 期权隐含与估值锚
+- ATM IV 46.8% → 1σ ≈ ±$13.9 ｜ 止损贴近 1σ 下沿、目标略超 1σ 上沿
+- forward P/E ≈ 14.7
+
+## 证伪条件
+收盘 < 127 则失效。
+
+## 跟踪点
+每日看 MA20 137.54。
+
+## 数据边界
+
+| 数据 | 状态 | 影响 |
+|---|---|---|
+| 日线 | ✅ | 可算 |
+| 期权 IV | ⚠️ | 估算 |
+| 13F | ❌ | 不可得 |
+"""
+_ok = _vr.validate_thesis(_th)
+check("观点卡样板通过校验（含两段 + 股数）", _ok["passed"] is True, str([c["item"] for c in _ok["checks"] if not c["passed"]]))
+_bad_mix = _th.replace("偏多（看多），等回踩入场。", "偏多（看多），目标 158，跌破 127 止损。")
+check("方向段写目标价 → 判混写", _vr.validate_thesis(_bad_mix)["passed"] is False)
+_bad_mix2 = _th.replace("目标 +17.0%，止损 −5.9%，盈亏比 2.9:1。", "看多的目标 +17.0%，止损 −5.9%。")
+check("尺度段写方向词 → 判混写", _vr.validate_thesis(_bad_mix2)["passed"] is False)
+_bad_cap = _th.replace("股数 0（风险预算 0.25% 权益 ÷ 止损距离 5.9% → 不足 1 股）", "股数 9（风险预算 0.25% 权益 ÷ 止损距离 5.9%）")
+check("股数超过风险预算 → 不自洽", _vr.validate_thesis(_bad_cap)["passed"] is False)
+_bad_noshare = _th.replace("- 止损距离 5.9%\n- 股数 0（风险预算 0.25% 权益 ÷ 止损距离 5.9% → 不足 1 股）\n", "")
+check("缺股数/止损距离 → 不通过", _vr.validate_thesis(_bad_noshare)["passed"] is False)
+# sizing.thesis_size：先定风险反推股数
+import sizing as _sz
+_v1 = _sz.thesis_size(100000, 135.0, 127.0, risk_pct=0.3, position_cap_pct=1.0)
+_v1b = _sz.thesis_size(1000, 135.0, 127.0, risk_pct=0.3, position_cap_pct=1.0)   # 1000 权益、1% 上限 = $10 < 135 → 0 股
+check("thesis_size: 观点仓上限不足 1 股 → 0 股并说明", _v1b["shares"] == 0 and _v1b["reject"], str(_v1b["shares"]))
+check("thesis_size: 10 万权益 0.3% 预算/1% 上限 → 7 股（=700/8）", _v1["shares"] == 7, str(_v1["shares"]))
+_v2 = _sz.thesis_size(100000, 50.0, 48.0, risk_pct=1.0, position_cap_pct=10.0)
+check("thesis_size: 风险预算÷止损距离=500，被观点仓上限 200 股封顶", _v2["shares"] == 200, f"实际 {_v2['shares']}")
+check("thesis_size: 被上限卡住时 capped_by 写明", "观点仓上限" in _v2["capped_by"], str(_v2["capped_by"]))
+_v3 = _sz.thesis_size(100000, 50.0, 48.0, risk_pct=0.3, position_cap_pct=10.0)
+check("thesis_size: 预算 0.3% 权益 → 150 股被单笔风险预算卡住", _v3["shares"] == 150 and "单笔风险预算" in _v3["capped_by"], str(_v3))
+
+print("== 事件同方向取最严（2027-01-02）==")
+import events as _ev
+_n, _m = _ev.apply_all("B", [{"penalty": 2, "reasons": ["财报临近 5 天"]},
+                             {"penalty": 1, "reasons": ["新闻密集：近48h 40 条"]}])
+check("多事件 → 只按最严那条降 1 次（B→D，不再连降）", _n == "D" and "2 级" in _m, f"{_n} | {_m}")
+check("事件降级理由带方向标签", "[earnings]" in _m and "[news]" in _m, _m)
+check("无事件 → 评级不变", _ev.apply_all("B", [])[0] == "B")
+check("penalty=0 的事件不降级", _ev.apply_all("B", [{"penalty": 0, "reasons": ["x"]}])[0] == "B")
+
 print("== 模板渲染 ==")
 import template as tpl
 
@@ -1055,7 +1141,7 @@ check("观点卡示例通过校验", _vr.validate_thesis(_tc)["passed"] is True)
 check("观点卡缺分歧点被拒",
       _vr.validate_thesis(_tc.replace("## 分歧点（共识 vs 我的不同）", "## 其他"))["passed"] is False)
 check("观点卡仓位>1%被拒",
-      _vr.validate_thesis(_tc.replace("- 仓位：≤1%（观点仓）", "- 仓位：5%（重仓）"))["passed"] is False)
+      _vr.validate_thesis(_tc.replace("- 仓位：≤1%（观点仓，按 $150,000 权益）", "- 仓位：5%（重仓）"))["passed"] is False)
 check("观点卡证伪无数字被拒",
       _vr.validate_thesis(_tc.replace(
           "收盘 < 127；或 2027-01 评级 buy 侧再降 ≥ 8 家；或下季营收指引下修——任一出现，观点作废。",
@@ -1121,6 +1207,9 @@ try:
     check("记录含 consensus / catalyst / confidence",
           "共识" in _rec2["consensus"] and "2027-01" in _rec2["catalyst"]
           and _rec2["confidence"].startswith("⚠️"))
+    check("parse_card：股数/止损距离/风险预算字段（2027-01-02）",
+          _pc.get("shares") == 0 and _pc.get("stop_dist_pct") == 5.9 and _pc.get("risk_budget_pct") == 0.25,
+          str({k: _pc.get(k) for k in ("shares", "stop_dist_pct", "risk_budget_pct")}))
     _badp = False
     try:
         _jour.add({"symbol": "X.US", "direction": "long", "setup": "thesis",
