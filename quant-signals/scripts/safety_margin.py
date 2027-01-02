@@ -331,9 +331,15 @@ def main() -> int:
     a = ap.parse_args()
     if a.watchlist:
         syms = _watchlist_symbols()
+        # 10y 只取一次（原来每个标的都下载一次财政部 CSV → 15 个标的要跑 5 分钟）
+        try:
+            import macro_client as _mc
+            _ten_y = _mc.yield_latest().get("10y")
+        except Exception:  # noqa: BLE001
+            _ten_y = None
         rows = []
         for s in syms:
-            r = analyze(s, with_insider=not a.no_insider)
+            r = analyze(s, with_insider=not a.no_insider, ten_y_pct=_ten_y)
             ev = r["evaluation"]
             rows.append({"symbol": s, "verdict_code": ev["verdict_code"], "verdict": ev["verdict"],
                          "fcf_yield_pct": ev["fcf_yield_pct"], "spread_pp": ev["spread_pp"],
