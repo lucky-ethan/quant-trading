@@ -199,12 +199,22 @@ def summarize_yield(df: pd.DataFrame) -> dict:
 
 
 def yield_latest(year: int | None = None) -> dict:
+    """最新收益率曲线；当年 CSV 还没发布（1 月初 404）时自动退回前一年/前两年。"""
     y = int(year or date.today().year)
-    df = yield_curve(y)
-    if df is None or len(df) == 0:
-        # 年初还没有当年数据时退回上一年
-        return summarize_yield(yield_curve(y - 1))
-    return summarize_yield(df)
+    try:
+        df = yield_curve(y)
+    except Exception:  # 2027-01-02 修：年初 404 会抛 MacroDataError，原来没接住 → 直接失败
+        df = None
+    if df is not None and len(df):
+        return summarize_yield(df)
+    for yy in (y - 1, y - 2):
+        try:
+            df2 = yield_curve(yy)
+        except Exception:  # noqa: BLE001
+            continue
+        if df2 is not None and len(df2):
+            return summarize_yield(df2)
+    return {}
 
 
 # ---------------------------------------------------------------- 展示

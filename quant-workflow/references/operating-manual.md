@@ -12,8 +12,8 @@
 | **开盘前**（夏令时 21:30 / 冬令时 22:30） | 看今天要动手的卡：是否进入入场区间 / 距止损多远 | `journal.py track` | 进入区间才考虑 `fill`；没进区间不动 |
 | **盘中**（仅事件日） | 15m 确认：9:30–10:30 ET，15m 收盘破 L1 + 量比 ≥1.5；不追跳空 | `event_levels.py` 的 L1–L3 | 不确认不动；分数批 1/3 |
 | **收盘后** | 记 `fill` / `cancel`；到期 `review` | `journal.py fill <id> --entry <价>` / `cancel <id> --reason` | 有成交必记；没成交写原因（没填也会在到期时按触及区间模拟成交 / 未触及转 expired） |
-| **每周五** | 30 分钟：归因 + 台账 + 教训 | `journal.py report` · `snapshot.py --note "周复盘"` · `lesson.py add` | 有没有"我错在哪"的发现 |
-| **每月初** | 对账全量 + 证据台账状态复核 + 重新评级 setup | `journal.py stats` · `journal.py grade` | n≥30 才谈晋级仓位 |
+| **每周五** | 30 分钟：归因 + 台账 + 教训 + 观察池安全边际 | `journal.py report` · `snapshot.py --note "周复盘"` · `lesson.py add` · `safety_margin.py --watchlist` | 有没有"我错在哪"的发现；有没有标红「无安全边际」的持仓 |
+| **每月初** | 对账全量 + 证据台账状态复核 + 重新评级 setup + 持有纪律对照 | `journal.py stats` · `journal.py grade` · `holding_discipline.py` | n≥30 才谈晋级仓位；策略跑输等权持有就是负分 |
 
 ## 每天只看 3 张表
 

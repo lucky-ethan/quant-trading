@@ -18,6 +18,7 @@ description: 量化研究层。回测战法（含买入持有基准对比、alph
 | 回测健壮性（DSR / 双成本 / 多种子 / MAE-MFE） | `backtest_robust.py` |
 | 前视（lookahead）门禁 | `lookahead_check.py` |
 | 执行偏差率 + MAE/MFE（读 journal） | `execution_bias.py` |
+| 持有纪律：买入持有基准 / 错过最好 N 天 | `holding_discipline.py` |
 | 从全市场选股 | `screener.py` |
 
 ## 回测必须带基准

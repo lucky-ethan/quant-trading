@@ -382,6 +382,24 @@ python3 quant-history/scripts/journal.py guard                  # 当前回撤 �
 - 代码：`quant-portfolio/scripts/guard.py`、`kelly.suggest(guard_mult=...)`、`quant-history/scripts/journal.py`（`grade / kelly / equity / guard`）
 - **没到 n≥30 之前，一切扩仓都是自欺**：`kelly` 在 n<30 时无视实测胜率、强制 45% 先验 + 1% 上限
 
+### 安全边际 · 不买清单 · 持有纪律（2027-01-02 新增）
+
+把「便宜」变成「值得」，并给「不动」一个可量化的理由：
+
+```bash
+python3 quant-signals/scripts/safety_margin.py --symbol NVDA.US   # FCF 收益率 vs 10y + 红旗
+python3 quant-signals/scripts/safety_margin.py --watchlist        # 观察池批量
+python3 quant-research/scripts/holding_discipline.py              # 买入持有 vs 错过最好 N 天
+```
+
+- **安全边际** = FCF 收益率（最新财年 OCF − Capex ÷ 市值）− 10y 美债；≥ +3pp 才算有，< 0 就是没有。
+  NVDA 实测：FCF 96.7B / 市值 $3236B = **2.99%** vs 10y **5.21%** → 差 **−2.22pp，无安全边际**（命中红旗 `yield_below_bond`）
+- **不买清单（红旗）**：FCF 为负 · 跑不过 10y · 近 5 年 ≥2 年 FCF 为负 · 抛物线破裂 · 高杠杆 · 内部人 90 天净卖 ≥$10M → 命中即标红
+- **持有纪律**（SPY 2023-01→2026-12，999 日）：买入持有 **+96.1% / 年化 18.41%**；错过最好 10 天 → **+36.6% / 8.15%**；
+  反过来躲过最差 10 天 → +187.2%。**任何择时/轮动的及格线 = 同池买入持有**（我们实测的动量轮动/海龟/短线全部跑输）
+- 日报动作清单第 0 行固定输出「⛔ 今日禁止（不买清单）」（regime + 美联储/利率状态推出来）
+- 产出：`~/work/AI量化/策略研究/持有纪律-20270102.md` ｜ 读法见 `analysis-framework.md` §八
+
 ### 四个无 key 补充数据源（2026-12-29 新增）
 
 补上「无 OPRA」「没有宏观序列」「没有申报原文」「看不到市场预期修正」四个长期缺口，全部免费、不需要 API key：

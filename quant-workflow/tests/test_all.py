@@ -2064,5 +2064,121 @@ except _da.DataError as e:
     _nc_err = str(e)
 check("fallback: 无缓存时明确报错", "无本地缓存" in _nc_err)
 
+# ═══════════════════════════════════════════════════════════════════════
+# 安全边际 / 不买清单 / 持有纪律（2027-01-02）
+# ═══════════════════════════════════════════════════════════════════════
+import safety_margin as _sm
+
+def _mkfacts(ocf, capex, liab, assets, tag_ocf="NetCashProvidedByUsedInOperatingActivities",
+             tag_capex="PaymentsToAcquirePropertyPlantAndEquipment"):
+    def node(vals):
+        return {"units": {"USD": [{"end": e, "val": v, "fy": int(e[:4]), "fp": "FY",
+                                   "form": "10-K", "filed": e} for e, v in vals]}}
+    return {"facts": {"us-gaap": {tag_ocf: node(ocf), tag_capex: node(capex),
+                                  "Liabilities": node(liab), "Assets": node(assets)}}}
+
+_fx = _mkfacts(
+    [("2020-12-31", 100e9), ("2021-12-31", 120e9), ("2022-12-31", 90e9), ("2023-12-31", 150e9)],
+    [("2020-12-31", 10e9), ("2021-12-31", 15e9), ("2022-12-31", 20e9), ("2023-12-31", 25e9)],
+    [("2020-12-31", 300e9), ("2023-12-31", 400e9)],
+    [("2020-12-31", 1000e9), ("2023-12-31", 1000e9)],
+)
+_h = _sm.fcf_history(_fx)
+check("safety: FCF 年度 = OCF − Capex（4 年）", len(_h) == 4 and abs(_h[-1]["fcf"] - 125e9) < 1)
+check("safety: FCF 历史取最近 years 条",
+      len(_sm.fcf_history(_fx, years=2)) == 2 and _sm.fcf_history(_fx, years=2)[0]["fy_end"] == "2022-12-31")
+# 换 capex 标签（ProductiveAssets）也能取到
+_fx2 = _mkfacts(
+    [("2020-12-31", 100e9), ("2023-12-31", 150e9)],
+    [("2010-12-31", 1e9)],
+    [("2023-12-31", 100e9)], [("2023-12-31", 1000e9)],
+    tag_capex="PaymentsToAcquireProductiveAssets")
+_fx2["facts"]["us-gaap"]["PaymentsToAcquireProductiveAssets"]["units"]["USD"].append(
+    {"end": "2023-12-31", "val": 30e9, "fy": 2023, "fp": "FY", "form": "10-K", "filed": "2024-02-01"})
+_h2 = _sm.fcf_history(_fx2)
+check("safety: 自动选到有最新年度的 capex 标签（ProductiveAssets）",
+      len(_h2) >= 1 and _h2[-1]["fy_end"] == "2023-12-31" and abs(_h2[-1]["fcf"] - 120e9) < 1)
+
+_base_kw = dict(px={"above_ma200_pct": 10, "ret60_pct": 5},
+                bal={"debt_ratio": 0.4, "as_of": "2023-12-31"},
+                insider={"net_sell_usd": 0, "n_sell": 0, "n_buy": 1, "sell_usd": 0, "buy_usd": 0, "window_days": 90})
+_ev_m = _sm.evaluate(_h, 1000e9, 4.0, **_base_kw)
+check("safety: 市值 1000B → FCF 收益率 12.5%", abs(_ev_m["fcf_yield_pct"] -12.5) < 0.01)
+check("safety: 价差 +8.5pp → margin（有安全边际）", _ev_m["verdict_code"] == "margin" and abs(_ev_m["spread_pp"] - 8.5) < 0.01)
+check("safety: 干净标的 0 红旗", _ev_m["red_flag_count"] == 0)
+_ev_e = _sm.evaluate(_h, 2500e9, 4.0, **_base_kw)   # 5% vs 4% → +1pp → edge
+check("safety: 价差 +1pp → edge（贴边）", _ev_e["verdict_code"] == "edge")
+_ev_n = _sm.evaluate(_h, 4000e9, 4.0, **_base_kw)   # 3.125% vs 4% → no_margin + flag
+check("safety: FCF 收益率 < 10y → no_margin", _ev_n["verdict_code"] == "no_margin"
+      and "yield_below_bond" in _ev_n["red_flag_codes"])
+_ev_neg = _sm.evaluate([{"fy_end": "2023-12-31", "ocf": 10e9, "capex": 30e9, "fcf": -20e9}], 1000e9, 4.0, **_base_kw)
+check("safety: FCF 为负 → negative + neg_fcf",
+      _ev_neg["verdict_code"] == "negative" and "neg_fcf" in _ev_neg["red_flag_codes"])
+_ev_un = _sm.evaluate([], 1000e9, 4.0, **_base_kw)
+check("safety: 无 FCF 数据 → unavailable（不硬算）", _ev_un["verdict_code"] == "unavailable")
+# 红旗全开
+_bad_hist = [
+    {"fy_end": "2021-12-31", "ocf": 10e9, "capex": 20e9, "fcf": -10e9},
+    {"fy_end": "2022-12-31", "ocf": 10e9, "capex": 20e9, "fcf": -10e9},
+    {"fy_end": "2023-12-31", "ocf": 20e9, "capex": 10e9, "fcf": 10e9},
+]
+_ev_bad = _sm.evaluate(
+    _bad_hist, 3000e9, 4.0,
+    px={"above_ma200_pct": 120, "ret60_pct": -25},
+    bal={"debt_ratio": 0.9, "as_of": "2023-12-31"},
+    insider={"net_sell_usd": 20e6, "n_sell": 3, "n_buy": 0, "sell_usd": 20e6, "buy_usd": 0, "window_days": 90})
+_rc = set(_ev_bad["red_flag_codes"])
+check("safety: 红旗可同时命中（yield/instability/parabolic/leverage/insider）",
+      {"yield_below_bond", "fcf_instability", "parabolic", "high_leverage", "insider_selling"} <= _rc, str(_rc))
+_ins = _sm.insider_net_sell([{"code": "P", "price": 100.0, "change": 100},
+                             {"code": "S", "price": 100.0, "change": -200},
+                             {"code": "G", "price": 0.0, "change": -50000}])
+check("safety: 内部人只算 P/S 不算 G", abs(_ins["net_sell_usd"] - 10000) < 1 and _ins["n_sell"] == 1 and _ins["n_buy"] == 1)
+check("safety: 空内部人交易返回 None", _sm.insider_net_sell([]) is None)
+_pm_empty = _sm.price_metrics(None)
+check("safety: 无价格数据 → None", _pm_empty is None)
+_fb = pd.DataFrame({"close": [100.0] * 260}, index=pd.date_range("2025-01-01", periods=260, freq="B"))
+_res_off = _sm.analyze("TEST.US", facts=_fx, price_df=_fb, market_cap_usd=1000e9, ten_y_pct=4.0, with_insider=False)
+check("safety: analyze 可注入离线数据（无网络）",
+      _res_off["evaluation"]["verdict_code"] == "margin" and _res_off["evaluation"]["price"]["ret60_pct"] == 0.0)
+check("safety: 文本含安全边际/不买清单",
+      "安全边际" in _sm.format_report(_res_off) and "不买清单" in _sm.format_report(_res_off))
+
+# 持有纪律：错过最好/最差 N 天
+import holding_discipline as _hd
+_vals = [100 * (1.005 ** i) for i in range(40)]
+_vals[10] = _vals[9] * 0.90      # 制造一个最差日
+_vals[25] = _vals[24] * 1.08     # 制造一个最好日
+_cl = pd.Series(_vals, index=pd.bdate_range("2026-01-01", periods=40))
+_hs = _hd.miss_days_stats(_cl, ks=(1, 2))
+_exp_base = round((_cl.iloc[-1] / _cl.iloc[0] - 1) * 100, 1)
+check("holding: 买入持有总收益 = 末/初", abs(_hs["base_total_pct"] - _exp_base) < 0.11)
+check("holding: 错过最好 1 天 → 总收益下降", _hs["best"]["1"]["total_pct"] < _hs["base_total_pct"])
+check("holding: 躲过最差 1 天 → 总收益更高", _hs["worst"]["1"]["total_pct"] > _hs["base_total_pct"])
+check("holding: 样本不足返回 error", "error" in _hd.miss_days_stats(pd.Series([1, 2, 3])))
+
+# macro_client：年初 404 自动退回去年
+import macro_client as _mc
+_orig_yc = _mc.yield_curve
+
+def _fake_yc(year=None):
+    if year == 2027:
+        raise _mc.MacroDataError("HTTP 404")
+    return pd.DataFrame({"10y": [4.25], "2y": [3.9]}, index=pd.to_datetime(["2026-12-31"]))
+
+try:
+    _mc.yield_curve = _fake_yc
+    _yl = _mc.yield_latest(2027)
+    check("macro_client: 当年 404 自动退回去年（10y=4.25）", abs(_yl.get("10y", 0) - 4.25) < 1e-6)
+finally:
+    _mc.yield_curve = _orig_yc
+
+# run_daily：今日禁止（不买清单）一行
+import run_daily as _rd
+_af = _rd._actions_for("TREND_DOWN", None)
+check("run_daily: 动作清单首行是「今日禁止」", _af[0].startswith("0. ⛔") and "新开多单" in _af[0] and "抄底" in _af[0])
+_af2 = _rd._actions_for("NEUTRAL", {"fed": {"stance": "HAWKISH"}, "chg_bp": {"10y": 12}})
+check("run_daily: 偏鹰/利率急升写入禁止行", "高久期" in _af2[0] and "利率急升" in _af2[0])
+
 print(f"\n结果：{PASS} 通过 / {FAIL} 失败")
 sys.exit(1 if FAIL else 0)

@@ -777,3 +777,20 @@ PCR 高 + 跌破密集行权价 + 量放大
 
 **做法**：已持仓设紧移动止损，未持仓不参与。
 
+## 八、安全边际与长期轨道（2027-01-02 新增）
+
+**「便宜」不等于「值得」**：PE 分位只说明相对自己便宜，安全边际要求**相对无风险收益**也便宜。
+
+```bash
+python3 quant-signals/scripts/safety_margin.py --symbol NVDA.US     # 单票
+python3 quant-signals/scripts/safety_margin.py --watchlist          # 观察池批量
+```
+
+- **FCF 收益率** = 最近财年自由现金流 (OCF − Capex) ÷ 总市值；**安全边际 = FCF 收益率 − 10y 美债**
+- 判定：价差 ≥ +3pp **有安全边际** ｜ 0~+3pp 贴边 ｜ < 0 **无安全边际** ｜ FCF 为负 / 缺数据（不可得）
+- **不买清单红旗**（命中任意一条，报告/观点卡必须写清）：
+  `neg_fcf`（FCF 为负）· `yield_below_bond`（跑不过 10y）· `fcf_instability`（近 5 年 ≥2 年为负）· `parabolic`（>MA200 100% 且 60 日跌 >20%）· `high_leverage`（负债/资产 >0.85）· `insider_selling`（内部人 90 天净卖 ≥$10M）
+- **口径**：SEC companyfacts 的 **年度 as-filed 值**（非 TTM，最新 10-K 可滞后一年）；Capex 标签各公司不同（自动选最新有值的 tag）；市值 Finnhub；仅美股；**⚪ 不可得 ≠ 通过**
+- **长期轨（invest vs trade）**：现有观点卡是 5–10 个交易日的 trade；要做 ≥1 年的 invest，必须同时满足：
+  ① `safety_margin` 判定「有安全边际（≥+3pp）」；② FCF 近 5 年 ≥4 年为正；③ 不设目标价，只设**年检点**（每年复核护城河/资本配置）；④ 首笔 ≤3%，不懂就不碰（能力圈）。
+- NVDA 实测（2027-01-02）：FCF 96.7B / 市值 $3236B = **收益率 2.99%** vs 10y 5.21% → **价差 −2.22pp，无安全边际**（命中 1 条红旗 `yield_below_bond`）。

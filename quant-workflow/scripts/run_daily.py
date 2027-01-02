@@ -159,9 +159,29 @@ def _build_sections(rows: list[dict], mom: dict | None,
     return extra
 
 
+def _forbidden_today(regime: str, macro: dict | None = None) -> str:
+    """「反过来想」的一行：今天明令禁止做什么（2027-01-02 新增，不买清单的当日版）。"""
+    avoid: list[str] = []
+    if regime == "CRISIS":
+        avoid += ["一切新开多单", "杠杆"]
+    elif regime == "TREND_DOWN":
+        avoid += ["新开多单", "抄底", "网格", "杠杆"]
+    elif regime == "RANGE":
+        avoid += ["追突破", "杠杆", "总仓位 >30%"]
+    elif regime == "TREND_UP":
+        avoid += ["杠杆", "单笔风险 >1%"]
+    else:
+        avoid += ["新开大仓", "杠杆"]
+    if macro:
+        if (macro.get("fed") or {}).get("stance") == "HAWKISH":
+            avoid.append("高久期追高（美联储偏鹰）")
+        if ((macro.get("chg_bp") or {}).get("10y") or 0) >= 10:
+            avoid.append("利率急升日加成长仓")
+    return "0. ⛔ 今日禁止（不买清单）：" + "、".join(dict.fromkeys(avoid)) + "。"
+
+
 def _actions_for(regime: str, macro: dict | None = None) -> list[str]:
-    acts = _actions_for_regime(regime)
-    acts = list(acts)
+    acts = [_forbidden_today(regime, macro)] + list(_actions_for_regime(regime))
     if macro:
         fed = (macro.get("fed") or {}).get("stance")
         chg = (macro.get("chg_bp") or {}).get("10y")
