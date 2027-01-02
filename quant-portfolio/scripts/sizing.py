@@ -147,3 +147,71 @@ def thesis_size(equity: float, entry: float, stop: float, *, risk_pct: float = 0
     if target and target > entry:
         out["rr"] = round((target - entry) / per_share, 2)
     return out
+
+
+def risk_budget_check(positions: list[dict], equity: float, *, max_total_risk_pct: float = 6.0,
+                      max_single_pct: float = 20.0, max_sector_pct: float = 35.0) -> dict:
+    """组合层面的硬上限检查（2027-01-02 新增）。
+
+    positions: [{"symbol": "NVDA.US", "notional": 12000, "risk": 600, "sector": "ai_semis", "corr": {...}}]
+      可选 "corr_group": 同组相关性 >0.8 的组名 → 合计仓位减半（risk-and-sizing.md 规则 3）
+    检查：
+      ① 组合总止损风险 ≤ max_total_risk_pct% 权益（6%）
+      ② 单票 ≤ max_single_pct%（20%）
+      ③ 同行业 ≤ max_sector_pct%（35%）
+    返回 violations 列表（空 = 通过）。
+    """
+    out = {"violations": [], "n": len(positions or []), "total_risk_pct": 0.0,
+           "positions_pct": 0.0}
+    if not equity or equity <= 0:
+        out["violations"].append("权益未知/为 0")
+        return out
+    tot_risk = 0.0
+    tot_notional = 0.0
+    by_sector: dict = {}
+    by_corr: dict = {}
+    for pos in positions or []:
+        notion = float(pos.get("notional") or 0)
+        risk = float(pos.get("risk") or 0)
+        tot_risk += risk
+        tot_notional += notion
+        sym = pos.get("symbol") or "?"
+        if notion / equity * 100 > max_single_pct:
+            out["violations"].append(f"{sym} 单票 {notion/equity*100:.1f}% > {max_single_pct}%")
+        sec = pos.get("sector") or "未分类"
+        by_sector[sec] = by_sector.get(sec, 0) + notion
+        cg = pos.get("corr_group")
+        if cg:
+            by_corr[cg] = by_corr.get(cg, 0) + notion
+    out["total_risk_pct"] = round(tot_risk / equity * 100, 2)
+    out["positions_pct"] = round(tot_notional / equity * 100, 2)
+    if out["total_risk_pct"] > max_total_risk_pct:
+        out["violations"].append(f"组合总止损风险 {out['total_risk_pct']}% > {max_total_risk_pct}%")
+    for sec, ntn in by_sector.items():
+        if ntn / equity * 100 > max_sector_pct:
+            out["violations"].append(f"行业 {sec} {ntn/equity*100:.1f}% > {max_sector_pct}%")
+    for cg, ntn in by_corr.items():
+        if ntn / equity * 100 > max_sector_pct:
+            out["violations"].append(f"高相关组 {cg} {ntn/equity*100:.1f}% > {max_sector_pct}%（相关性>0.8 应减半）")
+    return out
+
+
+def portfolio_corr_matrix(returns: dict) -> dict:
+    """相关性矩阵 + 高相关组（>0.8）标注（2027-01-02）。
+
+    returns: {symbol: pd.Series 日收益}（长度不同会按共同索引对齐）
+    返回 {"matrix": {...}, "high_corr_pairs": [...]}。
+    """
+    import pandas as pd
+    if not returns:
+        return {"matrix": {}, "high_corr_pairs": []}
+    df = pd.DataFrame(returns).dropna(how="all")
+    corr = df.corr().round(2)
+    pairs = []
+    syms = list(corr.columns)
+    for i in range(len(syms)):
+        for j in range(i + 1, len(syms)):
+            v = corr.iloc[i, j]
+            if v == v and v > 0.8:
+                pairs.append({"a": syms[i], "b": syms[j], "corr": float(v)})
+    return {"matrix": corr.to_dict(), "high_corr_pairs": pairs}

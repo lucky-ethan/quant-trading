@@ -91,3 +91,13 @@
 - 经验库：`~/work/AI量化/历史借鉴/lessons/`（L003 事件日不是 V 型日、L004 指数纳入抢跑但卖事实不稳健、L005 财报日无稳定漂移）
 - 事件驱动手册：`event-driven-playbook.md`
 - 第一原则：`no-data-no-analysis.md`
+
+## 复核工具（2027-01-02 新增）
+
+- **DSR（Deflated Sharpe）**：`quant-research/scripts/backtest_robust.py --trials N`
+  —— 扣掉「试了 N 个参数/战法」的夏普高估。本台账的「海龟正期望但跑输持有」用 QQQ 4 年、trials=12 复核：
+  年化 SR 1.25，E[max] 基准 1.51，p=0.70 → **不显著（可能是多次试出来的）**。
+- **有成本 / 无成本双报**：同脚本 `dual_cost`（成本拖累见输出）。
+- **MAE/MFE**：亏损单里 MFE 曾 ≥5% 的比例 ≥40% → 止损过窄；否则信号弱。
+- **lookahead 门禁**：`quant-research/scripts/lookahead_check.py`（截断一致性 + 执行滞后），CI 必跑。
+- **执行偏差率**：`quant-research/scripts/execution_bias.py`（读 journal 已对账记录；当前 n=0）。

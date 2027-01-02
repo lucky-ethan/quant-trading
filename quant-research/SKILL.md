@@ -14,7 +14,10 @@ description: 量化研究层。回测战法（含买入持有基准对比、alph
 | 回测单个战法 | `backtest.py` |
 | 多个战法同口径对比 | `backtest_multi.py` |
 | 参数敏感性 | `backtest_multi.py --sweep` |
-| 防过拟合验证 | `walkforward.py` |
+| 防过拟合验证 | `walkforward.py`（滚动 train/test） |
+| 回测健壮性（DSR / 双成本 / 多种子 / MAE-MFE） | `backtest_robust.py` |
+| 前视（lookahead）门禁 | `lookahead_check.py` |
+| 执行偏差率 + MAE/MFE（读 journal） | `execution_bias.py` |
 | 从全市场选股 | `screener.py` |
 
 ## 回测必须带基准

@@ -576,6 +576,46 @@ check("事件降级理由带方向标签", "[earnings]" in _m and "[news]" in _m
 check("无事件 → 评级不变", _ev.apply_all("B", [])[0] == "B")
 check("penalty=0 的事件不降级", _ev.apply_all("B", [{"penalty": 0, "reasons": ["x"]}])[0] == "B")
 
+print("== 回测健壮性 + 执行偏差（2027-01-02 第二批）==")
+try:
+    import backtest as _bt2
+    import numpy as _np2
+    _rng2 = _np2.random.default_rng(3)
+    _rr = pd.Series(_rng2.normal(0.0005, 0.01, 800))
+    _d1 = _bt2.deflated_sharpe(_rr, 1)
+    _d50 = _bt2.deflated_sharpe(_rr, 50)
+    check("DSR：1 次尝试 p 值较小 / 50 次尝试更严格", _d50["p_value"] > _d1["p_value"])
+    check("DSR：样本不足（n<30）明说", _bt2.deflated_sharpe(pd.Series([0.01] * 10), 5)["verdict"].startswith("样本不足"))
+    # 双报 / MAE-MFE：用假 backtest 结果验证 stop_too_tight
+    _stt = _bt2.stop_too_tight([{"pnl": -1, "mfe_pct": 6.0}, {"pnl": -2, "mfe_pct": 1.0}, {"pnl": 3, "mfe_pct": 9.0}])
+    check("MAE/MFE 诊断：亏损单 MFE≥5% 占 50% → 止损过窄", "止损过窄" in _stt["verdict"], _stt["verdict"])
+    _stt2 = _bt2.stop_too_tight([{"pnl": -1, "mfe_pct": 1.0}, {"pnl": -2, "mfe_pct": 0.5}])
+    check("MAE/MFE 诊断：亏损单几乎没有反弹 → 信号弱", "信号预测力弱" in _stt2["verdict"], _stt2["verdict"])
+    # run() 的 trades 带 mae_pct/mfe_pct
+    _cl2 = list(_np2.linspace(100, 130, 120))
+    _ix2 = pd.bdate_range("2025-01-01", periods=120)
+    _df2 = pd.DataFrame({"open": _cl2, "high": [c * 1.02 for c in _cl2], "low": [c * 0.98 for c in _cl2],
+                         "close": _cl2, "volume": [1e6] * 120}, index=_ix2)
+    _sig2 = pd.Series([1] * 120, index=_ix2)
+    _res2 = _bt2.run(_df2, _sig2, sizing="full", cost_bp=0.0)
+    check("run() 的 trades 带 mae_pct/mfe_pct", bool(_res2["trades"]) and "mae_pct" in _res2["trades"][0])
+except Exception as _e:
+    check("backtest 健壮性可导入", False, f"{type(_e).__name__}: {_e}")
+
+try:
+    import sizing as _sz2
+    _rb = _sz2.risk_budget_check([
+        {"symbol": "NVDA.US", "notional": 25000, "risk": 1500, "sector": "ai_semis"},
+        {"symbol": "MU.US", "notional": 20000, "risk": 1000, "sector": "ai_semis"}], 100000)
+    check("组合风险预算：单票 25% 与行业 45% 都报违规", len(_rb["violations"]) == 2, str(_rb["violations"]))
+    _rb2 = _sz2.risk_budget_check([{"symbol": "NVDA.US", "notional": 10000, "risk": 600, "sector": "ai_semis"}], 100000)
+    check("组合风险预算：合规组合无违规", _rb2["violations"] == [])
+    _cm = _sz2.portfolio_corr_matrix({"A": pd.Series([0.01, 0.02, -0.01, 0.03] * 10),
+                                       "B": pd.Series([0.01, 0.02, -0.01, 0.03] * 10)})
+    check("相关性矩阵：高相关对（>0.8）被标出", len(_cm["high_corr_pairs"]) == 1, str(_cm["high_corr_pairs"]))
+except Exception as _e:
+    check("portfolio 组合检查可导入", False, f"{type(_e).__name__}: {_e}")
+
 print("== 模板渲染 ==")
 import template as tpl
 

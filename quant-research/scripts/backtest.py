@@ -66,12 +66,24 @@ def run(df: pd.DataFrame, signal: pd.Series, capital: float = 100_000,
     equity_curve = []
     trades = []
     prev_sig = 0
+    # MAE/MFE（2027-01-02 新增）：持仓期内相对入场价的最大不利/最大有利偏移
+    cur_mae = 0.0
+    cur_mfe = 0.0
 
     for i in range(len(d)):
         ts = d.index[i]
         px_open = float(d["open"].iloc[i])
         px_close = float(d["close"].iloc[i])
         target = int(sig.iloc[i - 1]) if i > 0 else 0   # 用前一日信号，今日开盘执行
+
+        # 持仓期内的最大不利 / 最大有利（用当日 low/high 相对入场价）
+        if shares > 0:
+            try:
+                lo = float(d["low"].iloc[i]); hi = float(d["high"].iloc[i])
+            except Exception:
+                lo = hi = px_close
+            cur_mae = min(cur_mae, (lo / entry_px - 1) * 100)
+            cur_mfe = max(cur_mfe, (hi / entry_px - 1) * 100)
 
         # 平仓
         if prev_sig == 1 and target == 0 and shares > 0:
@@ -81,8 +93,10 @@ def run(df: pd.DataFrame, signal: pd.Series, capital: float = 100_000,
             trades.append({"entry_time": entry_time, "exit_time": ts,
                            "entry": round(entry_px, 2), "exit": round(px_open, 2),
                            "shares": round(shares, 2), "pnl": round(pnl, 2),
-                           "ret_pct": round((px_open / entry_px - 1) * 100, 2)})
+                           "ret_pct": round((px_open / entry_px - 1) * 100, 2),
+                           "mae_pct": round(cur_mae, 2), "mfe_pct": round(cur_mfe, 2)})
             shares = 0.0
+            cur_mae = cur_mfe = 0.0
 
         # 开仓
         if prev_sig == 0 and target == 1 and shares == 0:
@@ -102,6 +116,7 @@ def run(df: pd.DataFrame, signal: pd.Series, capital: float = 100_000,
                 entry_px = px_open
                 entry_atr = a
                 entry_time = ts
+                cur_mae = cur_mfe = 0.0
 
         equity_curve.append(cash + shares * px_close)
         prev_sig = target
@@ -114,7 +129,8 @@ def run(df: pd.DataFrame, signal: pd.Series, capital: float = 100_000,
                        "entry": round(entry_px, 2), "exit": round(last_px, 2),
                        "shares": round(shares, 2),
                        "pnl": round((last_px - entry_px) * shares, 2),
-                       "ret_pct": round((last_px / entry_px - 1) * 100, 2)})
+                       "ret_pct": round((last_px / entry_px - 1) * 100, 2),
+                       "mae_pct": round(cur_mae, 2), "mfe_pct": round(cur_mfe, 2)})
         shares = 0.0
         equity_curve[-1] = cash
 
@@ -155,6 +171,9 @@ def _metrics(eq: pd.Series, trades: list[dict], capital: float) -> dict:
         "avg_loss": round(avg_loss, 2),
         "expectancy_usd": round(expectancy, 2),
         "final_equity": round(float(eq.iloc[-1]), 2),
+        # 2027-01-02 新增：MAE/MFE 诊断（MFE 高但最终止损 → 止损过窄；MFE 极低 → 信号没预测力）
+        "avg_mae_pct": round(float(np.mean([t.get("mae_pct", 0.0) for t in trades])), 2) if trades else None,
+        "avg_mfe_pct": round(float(np.mean([t.get("mfe_pct", 0.0) for t in trades])), 2) if trades else None,
     }
 
 
@@ -248,6 +267,92 @@ def main():
            "buy_hold": bench["metrics"],
            "vs_buy_hold": compare(res, bench)}
     print(json.dumps(out, ensure_ascii=False, indent=2))
+
+
+
+
+def deflated_sharpe(returns: pd.Series, n_trials: int = 1) -> dict:
+    """Deflated Sharpe Ratio（Bailey & López de Prado 2014, 简化口径）。
+
+    问题：试了 n_trials 个策略/参数，挑出来的最大夏普本身就是「极值」，会高估真实能力。
+    做法：用 n_trials 次独立尝试下「最大 SR 的期望」E[max] 作为基准，检验实际 SR 是否显著超过它。
+
+    返回 sr_ann（年化）/ sr_deflated（扣多次尝试后的基准）/ z / p_value / verdict。
+    """
+    r = pd.Series(returns).dropna().astype(float)
+    n = len(r)
+    if n < 30 or r.std() == 0:
+        return {"n": int(n), "sr_ann": None, "sr_deflated": None, "p_value": None,
+                "verdict": "样本不足（n<30）"}
+    from scipy.stats import norm
+    sr_p = float(r.mean() / r.std(ddof=1))          # 每期 SR
+    k = max(1, int(n_trials))
+    if k > 1:
+        e_max = (np.sqrt(2 * np.log(k)) +
+                 (np.log(np.log(k)) + np.log(4 * np.pi)) / (2 * np.sqrt(2 * np.log(k))))
+    else:
+        e_max = 0.0
+    sd_sr = np.sqrt((1 + 0.5 * sr_p * sr_p) / n)    # 期 SR 的标准误
+    e_max_p = e_max * np.sqrt(1.0 / n)              # E[max] 折成每期 SR 基准
+    z = (sr_p - e_max_p) / sd_sr if sd_sr > 0 else 0.0
+    p = float(1 - norm.cdf(z))
+    verdict = (f"夏普显著（扣 {k} 次尝试后仍为正）" if p < 0.05
+               else ("夏普不显著：可能只是多次试出来的" if k > 1 else "夏普不显著"))
+    return {"n": int(n), "sr_period": round(sr_p, 4), "sr_ann": round(sr_p * np.sqrt(252), 2),
+            "n_trials": k, "e_max_sr_ann": round(e_max_p * np.sqrt(252), 2),
+            "z": round(float(z), 3), "p_value": round(p, 4), "verdict": verdict}
+
+
+def stop_too_tight(trades: list[dict], threshold_mfe_pct: float = 5.0) -> dict:
+    """MAE/MFE 诊断（2027-01-02）：「亏损单里 MFE 曾达到过 threshold」的比例。
+
+    比例高 → 止损过窄（被扫出去后又涨回来）；比例低 → 信号本身没有预测力。
+    """
+    losers = [t for t in trades if t.get("pnl", 0) <= 0]
+    if not losers:
+        return {"n_losers": 0, "pct": None, "verdict": "没有亏损单"}
+    hit = [t for t in losers if (t.get("mfe_pct") or 0) >= threshold_mfe_pct]
+    pct = round(len(hit) / len(losers) * 100, 1)
+    v = ("止损过窄（亏损单里 MFE 曾 ≥%.0f%% 的比例 %.0f%%）" if pct >= 40 else
+         "信号预测力弱（亏损单里鲜有反弹）")
+    return {"n_losers": len(losers), "pct": pct, "threshold_mfe_pct": threshold_mfe_pct,
+            "verdict": v % (threshold_mfe_pct, pct) if pct >= 40 else v}
+
+
+def multi_seed_backtest(df: pd.DataFrame, signal_fn, *,
+                        seeds: tuple = (42, 77, 123, 2024, 7777),
+                        capital: float = 100_000, sizing: str = "risk",
+                        cost_bp: float | None = 5.0,
+                        **kwargs) -> dict:
+    """多种子 ± std 回测（Qlib 做法；2027-01-02 新增）。
+
+    signal_fn(df, seed) -> pd.Series(0/1)（或 (signal, ...)）。同一信号生成器跑多个随机种子，
+    报告 metrics 的 均值 ± 标准差（同口径），并同时给「有成本 / 无成本」双报（cost_bp=None/5）。
+    """
+    runs = []
+    for sd in seeds:
+        sig = signal_fn(df, sd)
+        if isinstance(sig, tuple):
+            sig = sig[0]
+        r = run(df, sig, capital=capital, sizing=sizing, cost_bp=cost_bp, **kwargs)
+        runs.append(r["metrics"])
+    keys = ["cagr_pct", "max_drawdown_pct", "sharpe", "total_return_pct", "win_rate_pct", "trades"]
+    agg = {}
+    for k in keys:
+        vals = [m.get(k) for m in runs if isinstance(m, dict) and m.get(k) is not None]
+        if vals:
+            agg[k] = {"mean": round(float(np.mean(vals)), 3), "std": round(float(np.std(vals, ddof=1)) if len(vals) > 1 else 0.0, 3)}
+    return {"seeds": list(seeds), "cost_bp": cost_bp, "agg": agg, "runs": runs}
+
+
+def dual_cost(df: pd.DataFrame, signal: pd.Series, *, capital: float = 100_000,
+              sizing: str = "risk", **kwargs) -> dict:
+    """有成本 / 无成本双报（Qlib 做法；2027-01-02 新增）：一眼看出「扣成本后还剩多少」。"""
+    with_c = run(df, signal, capital=capital, sizing=sizing, cost_bp=5.0, **kwargs)["metrics"]
+    no_c = run(df, signal, capital=capital, sizing=sizing, cost_bp=0.0, **kwargs)["metrics"]
+    diff = {k: (round(with_c.get(k) - no_c.get(k), 3) if isinstance(with_c.get(k), (int, float)) and isinstance(no_c.get(k), (int, float)) else None)
+            for k in ("cagr_pct", "sharpe", "total_return_pct")}
+    return {"with_cost": with_c, "no_cost": no_c, "cost_drag": diff}
 
 
 if __name__ == "__main__":
