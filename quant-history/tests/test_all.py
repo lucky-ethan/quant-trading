@@ -160,5 +160,21 @@ try:
 finally:
     _jn.journal_path, _jn.journal_dir = _ojp, _ojd
 
+# ---- 预测校准（calib，2027-01-02 新增）----
+import calib as _cal
+import json as _json
+_td2 = Path(_tf.mkdtemp())
+_sig = _td2 / "signals.jsonl"
+_sig.write_text("\n".join(_json.dumps(x) for x in [
+    {"ts": "2026-12-30T06:04:31+08:00", "symbol": "X.US", "close": 100.0, "grade": "C", "action": "观察", "regime": "TREND_UP"},
+    {"ts": "2026-12-31T06:01:16+08:00", "symbol": "X.US", "close": 98.0, "grade": "D", "action": "空仓/不追多", "regime": "TREND_DOWN"},
+    {"ts": "2027-01-02T10:00:00+08:00", "symbol": "X.US", "close": 96.0, "grade": "C", "action": "观察", "regime": "TREND_DOWN"},
+]), encoding="utf-8")
+_res = _cal.run(_sig)
+check("calib: 休市日（1-2）快照被过滤", len(_res["days"]) == 2)
+check("calib: 次日收益 = (98/100-1) = -2%", _res["n_pairs"] == 1 and abs(_res["pairs"][0]["ret_pct"] + 2.0) < 1e-6)
+_g = _res["by_grade"]
+check("calib: 按 grade 分组 C 得 -2%", _g.get("C", {}).get("n") == 1 and abs(_g["C"]["avg_ret_pct"] + 2.0) < 1e-6)
+
 print(f"\n结果：{PASS} 通过 / {FAIL} 失败")
 sys.exit(1 if FAIL else 0)

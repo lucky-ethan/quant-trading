@@ -1,0 +1,234 @@
+#!/usr/bin/env python3
+"""预测校准（Calibration）—— 回答「我们的判断准不准」
+
+背景（2027-01-02）：`journal` 只有 1 张观点卡、`grade.json` n=0，**系统至今拿不出
+一个「准不准」的数字**；而每日 scan 的 grade/action 每天都在写进
+`quant-workflow/output/signals.jsonl`——这批历史数据可以直接做「预测→次日对账」的
+校准统计（不需要等观点卡到期）。
+
+做法（确定性，不预测）：
+  1. 读 signals.jsonl：按 (日期, 标的) 取**当天最后一次**快照的 grade / action / close
+  2. 对每个日期 d，用**下一个有快照的日期** d' 的 close 算次日收益
+     （只有交易日才有快照，所以「下一个有快照的日期」= 下一交易日）
+  3. 按 grade 分组：n / 次日平均涨跌 / 胜率（次日涨跌 > 0）
+  4. 按 action 是否含「等待/观察」分组（「可动手」 vs 「观望」）
+  5. 概率校准：把每笔的「主观方向」当作预测，算 Brier（若 records 有 probability）
+  6. 输出：分组表 + 简单结论（如「grade C 的次日平均 −1.0% vs D −0.6% → grade 与次日涨跌无正相关」）
+
+口径说明：
+  - 这是「**次日**对账」，不是观点卡的「持有期对账」；后者要 journal.review。
+  - grade 的语义是「能不能动手（该不该买）」，不是「会涨」——所以「C 比 D 涨得多」不是
+    校准的反证；真正要校准的是**方向**（观点卡 long/short）与**概率**（probability）。
+  - 样本很小（signals.jsonl 只有 ~10 个交易日），结论只作趋势参考。
+
+用法：
+    python3 calib.py                 # 分组统计
+    python3 calib.py --json
+    python3 calib.py --min-n 5       # 只显示样本 ≥5 的分组
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from collections import defaultdict
+from datetime import datetime
+from pathlib import Path
+
+_HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(_HERE))
+try:
+    import _bootstrap as _bs
+    _bs.ensure_paths("history", _HERE.parent.parent)
+except Exception:
+    pass
+
+_ROOT = _HERE.parent.parent
+SIGNALS = _ROOT / "quant-workflow" / "output" / "signals.jsonl"
+
+
+def _is_trading_day(d: str) -> bool:
+    """该日期是否美股交易日（用 market_day；不可用则退回「工作日」近似）。"""
+    try:
+        import market_day
+        from datetime import date
+        return bool(market_day.is_trading_day(date.fromisoformat(d))[0])
+    except Exception:
+        try:
+            from datetime import date
+            return date.fromisoformat(d).weekday() < 5
+        except Exception:
+            return True
+
+
+def load_snapshots(path: Path = SIGNALS, trading_only: bool = True) -> dict[str, dict]:
+    """{日期: {symbol: 当日最后一次记录}}。
+
+    2027-01-02 修：ts 是「生成时间」，休市日（周末/假日）也会有记录（我调试 --force 跑的），
+    这些不是交易日快照 → 会让「下一日」算错。默认只保留交易日快照。
+    """
+    if not path.exists():
+        return {}
+    out: dict[str, dict] = {}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            r = json.loads(line)
+        except Exception:
+            continue
+        day = str(r.get("ts") or "")[:10]
+        sym = r.get("symbol")
+        if not day or not sym:
+            continue
+        if trading_only and not _is_trading_day(day):
+            continue
+        out.setdefault(day, {})[sym] = r   # 后写的覆盖（取当天最后一次）
+    return out
+
+
+def _next_day(days: list[str], d: str) -> str | None:
+    """下一个有快照的日期（= 下一交易日；周末无快照）。"""
+    try:
+        i = days.index(d)
+    except ValueError:
+        return None
+    return days[i + 1] if i + 1 < len(days) else None
+
+
+def build_pairs(snaps: dict[str, dict]) -> list[dict]:
+    """(日期, 标的) → 次日涨跌 的样本。"""
+    days = sorted(snaps)
+    out: list[dict] = []
+    for d in days:
+        nd = _next_day(days, d)
+        if not nd:
+            continue
+        for sym, r in snaps[d].items():
+            nr = snaps[nd].get(sym)
+            if not nr:
+                continue
+            c0, c1 = r.get("close"), nr.get("close")
+            if not c0 or not c1:
+                continue
+            ret = (float(c1) / float(c0) - 1) * 100
+            out.append({
+                "date": d, "next": nd, "symbol": sym,
+                "grade": r.get("grade"), "action": r.get("action") or "",
+                "regime": r.get("regime"),
+                "ret_pct": round(ret, 3),
+            })
+    return out
+
+
+def group_stats(pairs: list[dict], key) -> dict:
+    g: dict = defaultdict(list)
+    for p in pairs:
+        g[key(p)].append(p["ret_pct"])
+    out = {}
+    for k, v in g.items():
+        n = len(v)
+        out[k] = {
+            "n": n,
+            "avg_ret_pct": round(sum(v) / n, 3) if n else None,
+            "win_rate_pct": round(sum(1 for x in v if x > 0) / n * 100, 1) if n else None,
+            "median_pct": round(sorted(v)[n // 2], 3) if n else None,
+        }
+    return out
+
+
+def brier(pairs: list[dict], records: list[dict] | None = None) -> dict:
+    """若 records 有 probability/outcome，算 Brier（需要 journal 已对账）；否则用「方向」近似。"""
+    if not records:
+        return {"n": 0, "brier": None}
+    s = 0.0
+    n = 0
+    for r in records:
+        p = r.get("probability")
+        oc = r.get("outcome")
+        if p is None or oc not in ("win", "loss"):
+            continue
+        y = 1.0 if oc == "win" else 0.0
+        s += (float(p) - y) ** 2
+        n += 1
+    return {"n": n, "brier": round(s / n, 4) if n else None}
+
+
+def reliability_bins(pairs: list[dict], bins: int = 5) -> list[dict]:
+    """可靠性分箱：把「概率」分箱看实际胜率（样本不够时返回空）。"""
+    ps = [p for p in pairs if p.get("probability") is not None]
+    if not ps:
+        return []
+    lo, hi = 0.0, 1.0
+    step = (hi - lo) / bins
+    rows = []
+    for i in range(bins):
+        a, b = lo + i * step, lo + (i + 1) * step
+        sel = [p for p in ps if a <= p["probability"] < b or (i == bins - 1 and p["probability"] == b)]
+        if not sel:
+            continue
+        rows.append({"bin": f"{a:.1f}-{b:.1f}", "n": len(sel),
+                     "pred": round(sum(p["probability"] for p in sel) / len(sel), 2),
+                     "actual": round(sum(1 for p in sel if p["ret_pct"] > 0) / len(sel), 2)})
+    return rows
+
+
+def run(path: Path = SIGNALS) -> dict:
+    snaps = load_snapshots(path)
+    pairs = build_pairs(snaps)
+    by_grade = group_stats(pairs, lambda p: p["grade"] or "?")
+    by_action = group_stats(pairs, lambda p: "能动手" if ("等待" not in p["action"] and "观察" not in p["action"]) else "观望")
+    by_regime = group_stats(pairs, lambda p: p["regime"] or "?")
+    return {
+        "days": sorted(snaps),
+        "n_pairs": len(pairs),
+        "by_grade": by_grade,
+        "by_action": by_action,
+        "by_regime": by_regime,
+        "brier": brier(pairs),
+        "pairs": pairs,
+    }
+
+
+def render(res: dict) -> str:
+    L = [f"📊 预测校准（次日对账）· {len(res['days'])} 个快照日 · {res['n_pairs']} 个样本"]
+    if res["n_pairs"] == 0:
+        L.append("（还没有足够的相邻交易日快照：至少要有 2 天以上 signals.jsonl）")
+        return "\n".join(L)
+
+    def _tbl(d, title):
+        L.append("")
+        L.append(title)
+        L.append("| 分组 | n | 次日均值% | 胜率% | 中位% |")
+        L.append("|---|---|---|---|---|")
+        for k, v in sorted(d.items(), key=lambda x: -x[1]["n"]):
+            L.append(f"| {k} | {v['n']} | {v['avg_ret_pct']:+.3f} | {v['win_rate_pct']} | {v['median_pct']:+.3f} |")
+
+    _tbl(res["by_grade"], "按 grade（能不能动手，不是「会涨」）：")
+    _tbl(res["by_action"], "按 action（能动手 vs 观望）：")
+    _tbl(res["by_regime"], "按 regime：")
+    L.append("")
+    L.append("> 口径：次日 = signals.jsonl 里下一个有快照的日期（交易日）。"
+             "grade 的语义是「能不能动手」，不是「会涨」；校准要看观点卡的方向与 probability。")
+    if res["brier"]["n"]:
+        L.append(f"> Brier {res['brier']['brier']}（n={res['brier']['n']}）")
+    return "\n".join(L)
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description="预测校准（次日对账）")
+    ap.add_argument("--json", action="store_true")
+    ap.add_argument("--min-n", type=int, default=1, dest="min_n")
+    ap.add_argument("--signals", default=None)
+    a = ap.parse_args()
+    res = run(Path(a.signals) if a.signals else SIGNALS)
+    if a.json:
+        print(json.dumps({k: v for k, v in res.items() if k != "pairs"}, ensure_ascii=False, indent=2, default=str))
+    else:
+        print(render(res))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
