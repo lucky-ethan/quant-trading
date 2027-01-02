@@ -144,9 +144,12 @@ def detect(df: pd.DataFrame, vix: float | None = None,
         fed_stance = ((rates.get("fed") or {}).get("stance") or "").upper()
         chg = rates.get("chg_bp") or {}
         ten_y = chg.get("10y")
-        if fed_stance == "HAWKISH" or (ten_y is not None and ten_y >= 10):
+        # 2027-01-02 修「美联储双计」：偏鹰的惩罚已经由 gates 的 fed_mult（×0.85）做了，
+        # 这里不再重复扣置信度（否则同一件事压两次）。只保留「10y 单日急升」这一条
+        # 价格层面的利率逆风信号（与 fed_stance 不是同一件事）。
+        if ten_y is not None and ten_y >= 10:
             conf = round(max(0.35, conf - 0.10), 2)
-            reason += "；⚠️ 利率环境逆风（美联储偏鹰/10y 急升），置信度下调"
+            reason += f"；⚠️ 利率急升逆风（10y 单日 +{ten_y:.0f}bp），置信度下调"
         elif fed_stance == "DOVISH":
             conf = round(min(0.95, conf + 0.05), 2)
             reason += "；利率环境顺风（偏鸽），置信度小幅上调"

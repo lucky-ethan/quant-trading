@@ -137,7 +137,10 @@ def evaluate(cfg: dict | None = None, market: str = "US") -> dict:
 
     fed_stance = str(cfg.get("fed_stance", "UNKNOWN") or "UNKNOWN").upper()
     fed_mult = FED_MULT.get(fed_stance, 1.0)
-    total = round(s_mult * l_mult * fed_mult, 2)
+    # 2027-01-02 修「多指标相互影响」：三者描述的是同一个宏观资金面状态
+    # （情绪过热的反面=流动性偏紧=美联储偏鹰，高度相关），连乘 = 把一件事算三遍。
+    # 改为「同维度取最严（min）」：0.9×0.75×0.85 从 0.57 → 0.75。
+    total = round(min(s_mult, l_mult, fed_mult), 2)
     if total >= 1.05:
         stance = "可加仓"
     elif total >= 0.9:
@@ -153,6 +156,7 @@ def evaluate(cfg: dict | None = None, market: str = "US") -> dict:
         "liquidity_level": lvl,
         "liquidity_mult": l_mult,
         "total_mult": total,
+        "total_mult_rule": "min(情绪, 流动性, 美联储定调) —— 同维度取最严，不连乘",
         "stance": stance,
         "updated": cfg.get("updated", ""),
         "fed_stance": fed_stance,

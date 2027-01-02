@@ -304,6 +304,10 @@ def analyze_symbol(provider, symbol: str, mkt: dict, deep: bool = False,
         out.update({"strategy": "watch", "action": "观察", "grade": "C",
                     "reason": "市况中性，等确认"})
 
+    # 2027-01-02 修「grade 被改两次且丢 base」：记录原始评级与降级链
+    out["base_grade"] = out.get("grade", "C")
+    out["grade_reasons"] = []
+
     if deep and regime in ("TREND_UP", "NEUTRAL"):
         try:
             h60 = provider.kline(symbol, "1h", 200)
@@ -321,6 +325,7 @@ def analyze_symbol(provider, symbol: str, mkt: dict, deep: bool = False,
         new_grade, note = ev_mod.apply(base, event)
         if new_grade != base:
             out["grade"] = new_grade
+            out["grade_reasons"] = [f"事件降级 {base}→{new_grade}: {note[:80]}"]
             out["action"] = "⚑事件降级：" + (note[:70] if note else "见事件清单")
             out["reason"] = (out.get("reason", "") + "｜事件：" + note)[:160]
 

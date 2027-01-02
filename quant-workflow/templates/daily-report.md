@@ -32,9 +32,12 @@
 - 更新于：{{gate_updated}}
 {{/gate_detail}}
 
-## 二、核心标的信号
+## 二、核心标的信号（决策字段：grade / action / reason / stop）
 
 {{signal_table}}{{^signal_table}}（无数据）{{/signal_table}}
+
+> 以下为**参考字段（不参与决策）**，只用于观察，不能当作买入/卖出理由：RSI14、pressure、volume_ratio、liquidity。
+> 决策只由 ① 市况路由（regime → grade/base_grade）② 事件降级（grade_reasons）③ 闸门乘数（gates）三层决定。
 
 ## 三、数据可信度
 

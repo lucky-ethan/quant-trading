@@ -261,8 +261,9 @@ def build_report(mkt: dict, rows: list[dict], mom: dict | None,
             ]
         else:
             lines += [
-                f"**宏观/情绪闸门**：情绪警告 {gate['sentiment_warnings']}/5（×{gate['sentiment_mult']}）"
-                f" × 流动性 {gate['liquidity_level']}（×{gate['liquidity_mult']}）"
+                f"**宏观/情绪闸门**：min(情绪警告 {gate['sentiment_warnings']}/5 → ×{gate['sentiment_mult']}"
+                f", 流动性 {gate['liquidity_level']} → ×{gate['liquidity_mult']}"
+                f", 美联储定调 {gate.get('fed_stance','UNKNOWN')} → ×{gate.get('fed_mult',1.0)} )"
                 f" = **×{gate['total_mult']}** → {gate['stance']}",
                 "",
                 f"- 情绪依据：{gate['notes']['sentiment'] or '—'}",

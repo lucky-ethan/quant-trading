@@ -68,7 +68,7 @@ def build_report(mkt: dict, rows: list[dict], mom: dict | None = None,
         "route_primary": ", ".join((mkt.get("route") or {}).get("primary", [])),
         "route_avoid": ", ".join((mkt.get("route") or {}).get("avoid", [])),
         "signal_table": _md_table(rows, ["symbol", "close", "chg_pct", "adx",
-                                         "rsi14", "grade", "action", "reason"]),
+                                         "rsi14", "grade", "base_grade", "action", "reason"]),
     }
 
     # 闸门
@@ -77,9 +77,9 @@ def build_report(mkt: dict, rows: list[dict], mom: dict | None = None,
             ctx["gate_warn"] = "1"
         else:
             ctx["gate_line"] = (
-                f"情绪警告 {gate.get('sentiment_warnings')}/5（×{gate.get('sentiment_mult')}）"
-                f" × 流动性 {gate.get('liquidity_level')}（×{gate.get('liquidity_mult')}）"
-                f" × 美联储定调 {gate.get('fed_stance', 'UNKNOWN')}（×{gate.get('fed_mult', 1.0)}）"
+                f"min( 情绪警告 {gate.get('sentiment_warnings')}/5 → ×{gate.get('sentiment_mult')}"
+                f", 流动性 {gate.get('liquidity_level')} → ×{gate.get('liquidity_mult')}"
+                f", 美联储定调 {gate.get('fed_stance', 'UNKNOWN')} → ×{gate.get('fed_mult', 1.0)} )"
                 f" = **×{gate.get('total_mult')}** → {gate.get('stance')}")
             ctx["gate_detail"] = "1"
             notes = gate.get("notes") or {}

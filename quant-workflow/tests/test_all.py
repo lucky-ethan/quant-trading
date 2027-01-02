@@ -98,7 +98,7 @@ ev = gates.evaluate({"sentiment_warnings": 3, "liquidity_level": "TIGHT",
                      "sentiment_note": "", "liquidity_note": "", "updated": ""})
 raw = gates.SENTIMENT_MULT[3] * gates.LIQUIDITY_MULT["TIGHT"]
 check("3 警告 × TIGHT = 0.5625（原始）", abs(raw - 0.5625) < 1e-9)
-check("乘数展示保留两位（0.56）", ev["total_mult"] == 0.56, f"实际 {ev['total_mult']}")
+check("同维度取最严：3警告×TIGHT = min(0.75,0.75)=0.75", ev["total_mult"] == 0.75, f"实际 {ev['total_mult']}")
 check("未设置时中性 1.0", gates.evaluate({"sentiment_warnings": None, "liquidity_level": "UNKNOWN"})["total_mult"] == 1.0)
 check("仓位打折 20%×0.5625=11.2%", gates.cap_position(20, 0.5625) == 11.2)
 
@@ -107,9 +107,9 @@ print("== 美联储定调 / 利率环境（2027-01-01）==")
 _g_fed = gates.evaluate({"sentiment_warnings": 2, "liquidity_level": "TIGHT",
                          "fed_stance": "HAWKISH"})
 check("鹰派 → 利率乘数 0.85", _g_fed["fed_mult"] == 0.85)
-check("2 警告 × TIGHT × 鹰派 = 0.57", _g_fed["total_mult"] == 0.57, f"实际 {_g_fed['total_mult']}")
-check("未给 fed_stance 时按 1.0（向后兼容）",
-      gates.evaluate({"sentiment_warnings": 2, "liquidity_level": "TIGHT"})["total_mult"] == 0.68)
+check("同维度取最严：2警告×TIGHT×鹰派 = min(0.9,0.75,0.85)=0.75", _g_fed["total_mult"] == 0.75, f"实际 {_g_fed['total_mult']}")
+check("未给 fed_stance 时按 1.0（min 规则 → 0.75）",
+      gates.evaluate({"sentiment_warnings": 2, "liquidity_level": "TIGHT"})["total_mult"] == 0.75)
 check("gates 默认含 fed 字段（fed_stance 可持久化）",
       "fed_stance" in gates.DEFAULT and "fed_note" in gates.DEFAULT)
 
@@ -195,10 +195,11 @@ except ImportError:
 _rd = make_df([100 + i for i in range(80)])
 import regime as _rg
 _r0 = _rg.detect(_rd, vix=15)
-_r1 = _rg.detect(_rd, vix=15, rates={"fed": {"stance": "HAWKISH"}, "chg_bp": {"10y": 15}})
+_r1 = _rg.detect(_rd, vix=15, rates={"fed": {"stance": "HAWKISH"}, "chg_bp": {}})
 check("鹰派利率 → regime 标签不变", _r1["regime"] == _r0["regime"])
-check("鹰派利率 → 置信度下调", _r1["confidence"] < _r0["confidence"])
-check("regime 原因含利率逆风标注", "利率环境逆风" in _r1["reason"])
+check("鹰派利率不再扣置信度（已去重，由 gate fed_mult 做）", _r1["confidence"] == _r0["confidence"])
+_r2 = _rg.detect(_rd, vix=15, rates={"chg_bp": {"10y": 15}})
+check("10y 急升 → 置信度下调 + 标注", _r2["confidence"] < _r0["confidence"] and "利率急升" in _r2["reason"])
 
 print("== completed_bars ==")
 # 2027-01-02 修：时间脆弱测试 → 用固定时间（纽约 2027-01-02 10:00，未收盘）+ 注入 now
