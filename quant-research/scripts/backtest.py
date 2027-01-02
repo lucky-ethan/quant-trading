@@ -284,7 +284,7 @@ def deflated_sharpe(returns: pd.Series, n_trials: int = 1) -> dict:
     if n < 30 or r.std() == 0:
         return {"n": int(n), "sr_ann": None, "sr_deflated": None, "p_value": None,
                 "verdict": "样本不足（n<30）"}
-    from scipy.stats import norm
+    from statistics import NormalDist
     sr_p = float(r.mean() / r.std(ddof=1))          # 每期 SR
     k = max(1, int(n_trials))
     if k > 1:
@@ -295,7 +295,7 @@ def deflated_sharpe(returns: pd.Series, n_trials: int = 1) -> dict:
     sd_sr = np.sqrt((1 + 0.5 * sr_p * sr_p) / n)    # 期 SR 的标准误
     e_max_p = e_max * np.sqrt(1.0 / n)              # E[max] 折成每期 SR 基准
     z = (sr_p - e_max_p) / sd_sr if sd_sr > 0 else 0.0
-    p = float(1 - norm.cdf(z))
+    p = float(1 - NormalDist().cdf(z))
     verdict = (f"夏普显著（扣 {k} 次尝试后仍为正）" if p < 0.05
                else ("夏普不显著：可能只是多次试出来的" if k > 1 else "夏普不显著"))
     return {"n": int(n), "sr_period": round(sr_p, 4), "sr_ann": round(sr_p * np.sqrt(252), 2),
