@@ -64,15 +64,23 @@ def _build_sections(rows: list[dict], mom: dict | None,
         try:
             import verify
             out = []
-            for r in rows[:6]:
+            audited = 0
+            for r in rows:
                 sym = r.get("symbol")
                 if not sym:
                     continue
+                if r.get("error"):
+                    # 该标的本次分析失败（取数失败/次新）→ 直接标不可信，不再去 audit 走网络
+                    out.append(f"- **{sym}** 不可信（本次未取到数据）：{r['error']}")
+                    continue
                 a = verify.audit(sym, days=250)
+                audited += 1
                 if a.get("trust") in ("存疑", "不可信"):
                     cnt = a.get("issue_count", {})
                     out.append(f"- **{sym}** {a['trust']}"
                                f"（高危 {cnt.get('high',0)}/中危 {cnt.get('medium',0)}）：{a['advice']}")
+            if audited == 0 and not out:
+                out.append("⚠️ 未能完成任何标的体检（全部取数失败）→ 不得按「体检通过」处理")
             return out
         except Exception as e:
             return [f"（审计失败：{type(e).__name__}）"]
@@ -81,13 +89,17 @@ def _build_sections(rows: list[dict], mom: dict | None,
         try:
             import crowding
             out = []
-            for r in rows[:6]:
+            n_ok = 0
+            for r in rows:
                 sym = r.get("symbol")
-                if not sym:
+                if not sym or r.get("error"):
                     continue
                 c = crowding.assess(sym)
-                if c["crash_risk"] in ("高", "中"):
+                n_ok += 1
+                if c.get("crash_risk") in ("高", "中", "未知"):
                     out.append(f"- **{sym}** 风险 {c['crash_risk']}：{c['advice']}")
+            if n_ok == 0:
+                out.append("⚠️ 未能完成任何标的拥挤度计算")
             return out
         except Exception as e:
             return [f"（计算失败：{type(e).__name__}）"]
@@ -127,8 +139,8 @@ def _build_sections(rows: list[dict], mom: dict | None,
             th = f_theme.result()
             if th:
                 extra["themes"] = th
-        except Exception:
-            pass
+        except Exception as e:
+            print(f"[theme] 结果读取失败: {type(e).__name__}: {e}", file=sys.stderr)
 
     # 利率与美联储定调（2027-01-01 新增：12-31 NVDA 跌因主因是纪要偏鹰 + 10y 5.20%）
     # 事件（纯本地，无取数）
@@ -289,11 +301,16 @@ def build_report(mkt: dict, rows: list[dict], mom: dict | None,
     try:
         import verify
         bad = []
-        for r in rows[:6]:
+        audited = 0
+        for r in rows:
             sym = r.get("symbol")
             if not sym:
                 continue
+            if r.get("error"):
+                bad.append((sym, "不可信", r["error"], {"high": 1, "medium": 0}))
+                continue
             a = verify.audit(sym, days=250)
+            audited += 1
             if a.get("trust") in ("存疑", "不可信"):
                 bad.append((sym, a["trust"], a["advice"],
                             a.get("issue_count", {})))
@@ -301,8 +318,10 @@ def build_report(mkt: dict, rows: list[dict], mom: dict | None,
         if bad:
             for sym, trust, adv, cnt in bad:
                 lines.append(f"- **{sym}** {trust}（高危 {cnt.get('high',0)}/中危 {cnt.get('medium',0)}）：{adv}")
+        elif audited > 0:
+            lines.append(f"✅ 核心标的数据体检通过（已审 {audited}/{len([x for x in rows if x.get('symbol')])} 只）")
         else:
-            lines.append("✅ 核心标的数据体检通过")
+            lines.append("⚠️ 未能完成任何标的体检 → 不得按「通过」处理")
     except Exception as e:
         lines += ["", "## 三、数据可信度", "", f"（审计失败：{type(e).__name__}）"]
 
@@ -315,7 +334,7 @@ def build_report(mkt: dict, rows: list[dict], mom: dict | None,
             if not sym:
                 continue
             c = crowding.assess(sym)
-            if c["crash_risk"] in ("高", "中"):
+            if c["crash_risk"] in ("高", "中", "未知"):
                 conc.append((sym, c["crash_risk"], c["advice"]))
         lines += ["", "## 四、拥挤度与动量崩溃风险", ""]
         if conc:
@@ -490,6 +509,12 @@ def main():
     # --date 给了就用它做文件名（补跑历史），否则用今天
     stamp = args.date or datetime.now(ZoneInfo("Asia/Shanghai")).strftime("%Y-%m-%d")
     local = OUT / f"daily_{stamp}.md"
+    # 2027-01-02 修：--date 只影响交易日判定与文件名，不影响行情数据时点（仍是最近收盘）
+    # → 报告头必须显式写清楚，否则会误以为这份报告是「那天」的数据
+    if args.date:
+        report = (f"> ⚠️ 本报告由 `--date {args.date}` 生成：文件名 / 交易日判定用 {args.date}，"
+                  f"**但行情数据时点仍是 `{str(mkt.get('as_of', ''))[:10]}` 最近一次收盘**，不是 {args.date} 的历史数据\n\n"
+                  + report)
     local.write_text(report, encoding="utf-8")
 
     if ARCHIVE:

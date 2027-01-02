@@ -229,7 +229,8 @@ def track(today: str | None = None, prices: dict | None = None) -> list[dict]:
              "close": close, "entry": entry, "entry_high": hi,
              "stop": stop, "target": target, "horizon": h,
              "td_held": td_held,
-             "td_left": (max(h - td_held, 0) if td_held is not None else None)}
+             "td_left": (max(h - td_held, 0) if td_held is not None else None),
+             "expired": bool(td_held is not None and td_held >= h)}
         if close is not None and entry:
             d["unrealized_pct"] = round((close / float(entry) - 1) * 100 * sign, 2)
             if stop:
@@ -279,6 +280,8 @@ def format_track(items: list[dict], today: str | None = None) -> str:
             seg.append(f"距目标 {d['dist_target_pct']:+.1f}%")
         if d.get("td_held") is not None:
             seg.append(f"已过 {d['td_held']}/{d['horizon']} 交易日（剩 {d['td_left']}）")
+        if d.get("expired"):
+            seg.append("⏰ 已到期未对账（请跑 journal.py review）")
         L.append(head + " ｜ ".join(seg))
     L.append("  ↑ 只是位置事实；fill / cancel 由你确认：journal.py fill <id> --entry <价> ｜ journal.py cancel <id>")
 
@@ -417,11 +420,28 @@ def review(today: str | None = None) -> list[dict]:
         window = df.iloc[max(0, idx - h + 1):idx + 1]
         stop = r.get("stop")
         target = r.get("target")
-        hit_stop = bool(stop and (window["low"].values <= float(stop)).any())
-        hit_target = bool(target and (window["high"].values >= float(target)).any())
+        sign = 1.0 if r.get("direction") == "long" else -1.0
+        # 2027-01-02 修：按「先触哪个」判（原来用 any() 同窗双触发只会标 both，
+        # 且 outcome/Brier 用期末收盘 ret>0 → 先止损后反弹会被记成「预测对」）
+        first_hit = None   # "stop" / "target" / None
+        lo_vals = window["low"].values
+        hi_vals = window["high"].values
+        for i in range(len(window)):
+            stop_today = bool(stop and ((lo_vals[i] <= float(stop)) if sign > 0 else (hi_vals[i] >= float(stop))))
+            target_today = bool(target and ((hi_vals[i] >= float(target)) if sign > 0 else (lo_vals[i] <= float(target))))
+            if stop_today and target_today:
+                first_hit = "both"      # 同一天双触，无法分辨先后
+                break
+            if stop_today:
+                first_hit = "stop"
+                break
+            if target_today:
+                first_hit = "target"
+                break
+        hit_stop = first_hit == "stop" or first_hit == "both"
+        hit_target = first_hit == "target" or first_hit == "both"
 
         exit_px = float(df["close"].iloc[idx])
-        sign = 1.0 if r.get("direction") == "long" else -1.0
         ret = (exit_px / float(entry) - 1) * 100 * sign
         # 基准同期收益
         bench = r.get("benchmark", "SPY.US")
@@ -438,14 +458,24 @@ def review(today: str | None = None) -> list[dict]:
             if bi is not None and b_start is not None and b_start < len(bdf):
                 alpha = round(((1 + ret / 100) / (float(bdf["close"].iloc[bi]) / float(bdf["close"].iloc[b_start])) - 1) * 100, 2)
 
-        if hit_stop and hit_target:
-            exit_reason = "both(先触哪个未知)"
-        elif hit_stop:
+        if first_hit == "both":
+            exit_reason = "both(同一天双触，先后未知)"
+        elif first_hit == "stop":
             exit_reason = "stop"
-        elif hit_target:
+        elif first_hit == "target":
             exit_reason = "target"
         else:
             exit_reason = "time"
+        # 2027-01-02 修：胜负按「先触」判——先触止损即 loss（哪怕期末收正）；
+        # both（同日双触）→ 胜负记 None（不进胜负/Brier 统计）
+        if exit_reason == "stop":
+            outcome = "loss"
+        elif exit_reason == "target":
+            outcome = "win"
+        elif exit_reason == "both(同一天双触，先后未知)":
+            outcome = "unknown"
+        else:
+            outcome = "win" if ret > 0 else "loss"
         r.update({
             "status": "reviewed",
             "exit_date": exit_date,
@@ -454,9 +484,9 @@ def review(today: str | None = None) -> list[dict]:
             "alpha_pct": alpha,
             "hit_stop": hit_stop,
             "hit_target": hit_target,
-            "outcome": "win" if ret > 0 else "loss",
+            "outcome": outcome,
             "exit_reason": exit_reason,          # stop / target / time —— 归因第一层
-            "direction_right": bool(ret > 0),
+            "direction_right": (abs(ret) > 1e-9) and (ret > 0),
         })
         changed = True
     if changed:
@@ -480,16 +510,27 @@ def stats() -> dict:
     rows = _load()
     out: dict[str, dict] = {}
 
+    def _is_win(r: dict) -> bool:
+        """2027-01-02 修：先触止损即 loss（用 outcome 而不是期末 ret 符号）；both 不算。"""
+        oc = r.get("outcome")
+        if oc == "unknown":
+            return False
+        if oc in ("win", "loss"):
+            return oc == "win"
+        return r.get("ret_pct", 0) > 0
+
     def bump(b: dict, r: dict) -> None:
+        if r.get("outcome") == "unknown":
+            return                      # 同日双触，先后未知：不进统计
         b["n"] += 1
-        b["wins"] += 1 if r.get("ret_pct", 0) > 0 else 0
+        b["wins"] += 1 if _is_win(r) else 0
         b["ret"] += r.get("ret_pct", 0.0)
         if r.get("alpha_pct") is not None:
             b["alpha"] += r["alpha_pct"]
             b["alpha_n"] += 1
         p = r.get("probability")
         if p is not None:
-            y = 1.0 if r.get("ret_pct", 0) > 0 else 0.0
+            y = 1.0 if _is_win(r) else 0.0
             b["brier_sum"] += (float(p) - y) ** 2
             b["n_prob"] += 1
 
@@ -1057,6 +1098,15 @@ def main():
               f"{rec['horizon']}日{extra}")
         if rec.get("card_path"):
             print(f"  卡片副本：{rec['card_path']}")
+        # 2027-01-02 新增：到期提醒（新卡没有自动对账任务，必须提醒人去建/去跑 review）
+        try:
+            from datetime import timedelta
+            _base = str(rec.get("filled_at") or rec.get("created", ""))[:10]
+            _d = datetime.strptime(_base, "%Y-%m-%d") + timedelta(days=int(rec["horizon"]) * 7 // 5)
+            print(f"  ⏰ 预计 {rec['horizon']} 个交易日（约 {_d:%Y-%m-%d}）到期 → 记得跑 `journal.py review`"
+                  f" 对账（或建一个到期 automation）")
+        except Exception:
+            pass
     elif args.cmd == "list":
         rows = _load()
         if args.open:

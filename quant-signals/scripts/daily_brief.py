@@ -29,6 +29,7 @@ import json
 import re
 import sys
 from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 from pathlib import Path
 
 # --- 跨 skill 路径引导（勿删）---
@@ -304,8 +305,13 @@ def collect_events(rows: list[dict]) -> list[dict]:
 
 def filter_calendar(items: list[dict], now: datetime | None = None,
                     days_back: int = 3, days_ahead: int = 4) -> list[dict]:
-    """纯函数：从金十 calendar 条目筛「美国 ★≥3、窗口内、非库存/拍卖」事件（可离线测试）。"""
-    now = now or datetime.now()
+    """纯函数：从金十 calendar 条目筛「美国 ★≥3、窗口内、非库存/拍卖」事件（可离线测试）。
+
+    时间基准：金十 pub_time 是北京时间（naive 字符串），now 统一取 Asia/Shanghai 的 naive 时间，
+    避免在 UTC 机器上把「今天」算错（2027-01-02 修）。
+    """
+    if now is None:
+        now = datetime.now(ZoneInfo("Asia/Shanghai")).replace(tzinfo=None)
     lo = now - timedelta(days=days_back)
     hi = now + timedelta(days=days_ahead)
     out = []

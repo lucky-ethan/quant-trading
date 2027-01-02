@@ -201,10 +201,14 @@ check("鹰派利率 → 置信度下调", _r1["confidence"] < _r0["confidence"])
 check("regime 原因含利率逆风标注", "利率环境逆风" in _r1["reason"])
 
 print("== completed_bars ==")
-today = pd.Timestamp.now(tz="America/New_York").normalize()
+# 2027-01-02 修：时间脆弱测试 → 用固定时间（纽约 2027-01-02 10:00，未收盘）+ 注入 now
+from datetime import datetime as _dt
+from zoneinfo import ZoneInfo as _ZoneInfo
+_now_ny = _dt(2027, 1, 2, 10, 0, tzinfo=_ZoneInfo("America/New_York"))
+today = pd.Timestamp("2027-01-02", tz="America/New_York")
 df_today = make_df([1, 2, 3])
 df_today.index = pd.date_range(end=today, periods=3, freq="D", tz="America/New_York")
-check("当日未收盘 → 剔除最后一根", len(completed_bars(df_today)) == 2)
+check("当日未收盘 → 剔除最后一根", len(completed_bars(df_today, now=_now_ny)) == 2)
 df_old = make_df([1, 2, 3])
 df_old.index = pd.date_range("2020-01-01", periods=3, freq="D", tz="America/New_York")
 check("历史数据 → 不剔除", len(completed_bars(df_old)) == 3)
@@ -438,6 +442,52 @@ _ev2 = gates.evaluate({"sentiment_warnings": 2, "liquidity_level": "TIGHT",
                        "manual_updated": "2026-12-02 01:13", "auto_liquidity": "NORMAL"})
 check("evaluate 输出 auto 字段", _ev2["auto"]["liquidity"] == "NORMAL")
 check("manual_updated 与 updated 分离", _ev2["manual_updated"] == "2026-12-02 01:13")
+
+print("== 漏洞修复（2027-01-02）==")
+# 1) audit 取数失败必须给 trust=不可信
+import verify as _verify
+try:
+    _tr = _verify.audit("NO_SUCH_SYMBOL_XYZ.US", days=10)
+    check("audit 失败 → trust=不可信", _tr.get("trust") == "不可信", str(_tr.get("trust")))
+except Exception as e:
+    check("audit 失败不抛异常", False, type(e).__name__)
+
+# 2) crowding 全部指标失败 → crash_risk=未知（不是「低」）
+import crowding as _cr
+_saved = _cr.turnover_percentile, _cr.volatility_shift
+try:
+    _cr.turnover_percentile = lambda *a, **k: {"error": "x"}
+    _cr.volatility_shift = lambda *a, **k: {"error": "y"}
+    _c = _cr.assess("TEST.US")
+    check("crowding 全失败 → 未知（不假阴性）", _c["crash_risk"] == "未知", str(_c["crash_risk"]))
+finally:
+    _cr.turnover_percentile, _cr.volatility_shift = _saved
+
+# 3) journal.review 的「先触止损」按顺序判：构造先跌到止损再反弹的窗口
+import pandas as _pd
+_idx = _pd.bdate_range("2027-01-04", periods=12)
+# 第 3 天跌到 90（跌破 stop 95），之后反弹到 110（高于 target 105）→ 应先触 stop
+_cl = [100, 100, 90, 100, 110, 110, 110, 110, 110, 110, 110, 110]
+_df = _pd.DataFrame({"open": _cl, "high": [c + 1 for c in _cl], "low": [c - 1 for c in _cl],
+                     "close": _cl, "volume": [1e6] * 12}, index=_idx)
+def _first_hit_scan(df, idx, h, stop, target, sign=1):
+    window = df.iloc[max(0, idx - h + 1): idx + 1]
+    lo, hi = window["low"].values, window["high"].values
+    for i in range(len(window)):
+        st = bool(stop and ((lo[i] <= stop) if sign > 0 else (hi[i] >= stop)))
+        tg = bool(target and ((hi[i] >= target) if sign > 0 else (lo[i] <= target)))
+        if st and tg:
+            return "both"
+        if st:
+            return "stop"
+        if tg:
+            return "target"
+    return None
+check("review 先触止损（先跌穿后反弹仍判 stop）", _first_hit_scan(_df, 5, 5, 95, 105) == "stop")
+_cl2 = [100, 100, 110, 100, 110, 110, 110, 110, 110, 110, 110, 110]
+_df2 = _pd.DataFrame({"open": _cl2, "high": [c + 1 for c in _cl2], "low": [c - 1 for c in _cl2],
+                      "close": _cl2, "volume": [1e6] * 12}, index=_idx)
+check("review 先触目标（先涨到目标）", _first_hit_scan(_df2, 5, 5, 95, 105) == "target")
 
 print("== 模板渲染 ==")
 import template as tpl

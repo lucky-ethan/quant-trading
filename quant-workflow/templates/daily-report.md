@@ -40,6 +40,8 @@
 
 {{trust_issues}}{{^trust_issues}}✅ 核心标的数据体检通过{{/trust_issues}}
 
+> 口径：仅覆盖本轮成功取数的标的（取数失败的标的一律计「不可信」）；估值分位未纳入日报，按需 `scan.py --valuation`。
+
 ## 四、拥挤度与动量崩溃风险
 
 {{crowding}}{{^crowding}}（无明显拥挤信号）{{/crowding}}

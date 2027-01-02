@@ -501,8 +501,8 @@ def main():
                 return
         except ImportError:
             pass
-        except Exception:
-            pass
+        except Exception as e:
+            print(f"[日历] 交易日判断失败，继续运行：{type(e).__name__}: {e}", flush=True)
 
     p = get_provider()
     mkt = market_context(p, args.market)
@@ -757,12 +757,14 @@ def main():
     if _full or len(rows) >= _n_old:
         out.write_text(payload, encoding="utf-8")
         print(f"已保存：{out}")
+        log = append_signal_log(rows, mkt)
+        print(f"已留痕：{log}")
     else:
         part = BASE / "output" / "scan_partial.json"
         part.write_text(payload, encoding="utf-8")
         print(f"已保存（部分扫描，未覆盖全池快照）：{part}")
-    log = append_signal_log(rows, mkt)
-    print(f"已留痕：{log}")
+        # 2027-01-02 修：部分扫描也不写 signals.jsonl，避免调试把快照灌成 60+ 条
+        print("（部分扫描：不写 signals.jsonl 信号日志）")
 
 
 if __name__ == "__main__":

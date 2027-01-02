@@ -198,7 +198,10 @@ def assess(symbol: str, pool: list[str] | None = None,
     danger = sum(1 for x in valid if x.get("level") == "危险")
     crowded = sum(1 for x in valid if x.get("level") == "拥挤")
 
-    if danger >= 1 or crowded >= 3:
+    if not valid:
+        # 2027-01-02 修：所有指标都取数失败 → 不能当成「无拥挤」（假阴性）
+        risk, advice = "未知", "拥挤度指标全部取数失败，无法评估（不要当成「无拥挤」）"
+    elif danger >= 1 or crowded >= 3:
         risk, advice = "高", "动量策略应立即降仓或离场，崩溃概率显著上升"
     elif crowded >= 2:
         risk, advice = "中", "仓位减半，收紧止损，不加仓"

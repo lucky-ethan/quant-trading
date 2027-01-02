@@ -390,7 +390,11 @@ def audit(symbol: str, days: int = 300) -> dict:
     try:
         df = completed_bars(p.kline(symbol, "day", days))
     except DataError as e:
-        return {"symbol": symbol, "error": str(e)[:80]}
+        # 2027-01-02 修：取数失败必须给 trust=不可信（之前只给 error，调用方 .get("trust")
+        # 拿不到 → 被当成「通过」，1/1 那天 13/14 标的取数全挂却写「体检通过」）
+        return {"symbol": symbol, "error": str(e)[:80], "trust": "不可信",
+                "advice": "取数失败，无法体检 → 按不可信处理",
+                "issue_count": {"high": 1, "medium": 0, "total": 1}}
 
     sc = sanity_check(df, symbol, check_fresh=True)
     cv = cross_validate(symbol)

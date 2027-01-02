@@ -413,10 +413,12 @@ def kline_integrity(df: pd.DataFrame, requested_count: int | None = None,
 
 
 def completed_bars(df: pd.DataFrame, close_hour: int = 16,
-                   tz: str = "America/New_York") -> pd.DataFrame:
+                   tz: str = "America/New_York",
+                   now: "datetime | None" = None) -> pd.DataFrame:
     """丢掉"正在形成中"的最后一根 K 线，避免未来函数。
 
     若最后一根 K 线的日期是今天、且美东时间尚未收盘，则剔除它。
+    now: 可注入当前时间（测试用；2027-01-02 修「时间脆弱测试」——纽约夜间跑测试会误报）。
     """
     if df is None or df.empty:
         return df
@@ -424,7 +426,7 @@ def completed_bars(df: pd.DataFrame, close_hour: int = 16,
         from datetime import datetime
         from zoneinfo import ZoneInfo
 
-        now = datetime.now(ZoneInfo(tz))
+        now = now or datetime.now(ZoneInfo(tz))
         idx = df.index[-1]
         last_day = idx.tz_convert(tz).date() if getattr(idx, "tzinfo", None) else idx.date()
         if last_day == now.date() and now.hour < close_hour:
